@@ -79,7 +79,7 @@ final class Scope {
         return List.of();
     }
 
-    public List<Symbol> resolveFunctionLocal(String name) {
+    public List<Symbol> resolveFunctionsLocal(String name) {
         Objects.requireNonNull(name, "name must not be null");
         if (!functions.containsKey(name)) {
             return List.of();

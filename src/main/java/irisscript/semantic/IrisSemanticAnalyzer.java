@@ -536,6 +536,9 @@ public final class IrisSemanticAnalyzer {
         for (Expression argumentExpression : callExpression.arguments()) {
             argumentTypes.add(analyzeExpression(argumentExpression, scope));
         }
+        if (argumentTypes.contains(ERROR_TYPE)) {
+            return ERROR_TYPE;
+        }
         Symbol match = null;
         int currentScore = 0;
         int argumentsSize = callExpression.arguments().size();
