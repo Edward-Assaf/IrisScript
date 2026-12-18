@@ -15,12 +15,22 @@ final class Scope {
 
     private final Map<String, List<Symbol>> functions = new LinkedHashMap<>();
 
+    private final List<Scope> importedScopes = new ArrayList<>();
+
     public Scope(Scope parent) {
         this.parent = parent;
     }
 
     public Scope getParent() {
         return parent;
+    }
+
+    public boolean addImportedScope(Scope importedScope) {
+        if (importedScopes.contains(importedScope)) {
+            return false;
+        }
+        importedScopes.add(importedScope);
+        return true;
     }
 
     public boolean define(Symbol symbol) {

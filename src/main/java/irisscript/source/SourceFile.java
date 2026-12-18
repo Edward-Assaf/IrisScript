@@ -1,5 +1,6 @@
 package irisscript.source;
 
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -30,6 +31,10 @@ public final class SourceFile {
 
     public String getName() {
         return name;
+    }
+
+    public String getShortName() {
+        return Paths.get(name).getFileName().toString();
     }
 
     public String getContents() {

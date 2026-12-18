@@ -4,6 +4,7 @@ enum SymbolKind {
 
     VARIABLE,
     FUNCTION,
-    PARAMETER
+    PARAMETER,
+    MODULE
 
 }

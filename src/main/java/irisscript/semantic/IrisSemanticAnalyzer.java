@@ -14,6 +14,7 @@ import java.util.Set;
 import irisscript.ast.CompilationUnit;
 import irisscript.ast.declarations.Declaration;
 import irisscript.ast.declarations.FunctionDeclaration;
+import irisscript.ast.declarations.ImportDeclaration;
 import irisscript.ast.declarations.ParameterDeclaration;
 import irisscript.ast.expressions.*;
 import irisscript.ast.statements.*;
@@ -26,11 +27,13 @@ import irisscript.source.SourceSpan;
 
 public final class IrisSemanticAnalyzer {
 
-    public final DiagnosticsCollector diagnosticsCollector;
+    private final DiagnosticsCollector diagnosticsCollector;
 
     private final Scope globalScope = new Scope(null);
 
     private final Map<CompilationUnit, Scope> unitScopes = new HashMap<>();
+
+    private final Map<String, Scope> unitNamesToScopesMapper = new HashMap<>();
 
     private TypeInfo currentFunctionReturnType = null;
 
@@ -68,7 +71,12 @@ public final class IrisSemanticAnalyzer {
     public SemanticModel analyze(List<CompilationUnit> units) {
         Objects.requireNonNull(units, "units must not be null");
         for (CompilationUnit unit : units) {
-            unitScopes.put(unit, new Scope(globalScope));
+            Scope scope = new Scope(globalScope);
+            unitScopes.put(unit, scope);
+            unitNamesToScopesMapper.put(unit.sourceFileName(), scope);
+        }
+        for (CompilationUnit unit : units) {
+            analyzeImports(unit);
             collectGlobalDeclarations(unit);
         }
         for (CompilationUnit unit : units) {
@@ -93,6 +101,34 @@ public final class IrisSemanticAnalyzer {
                 Scope scope = variableStatement.isGlobal() ? globalScope : unitScopes.get(unit);
                 semanticModel.bindTopLevelOwner(variableStatement, unit);
                 collectGlobalVariable(variableStatement, scope, unit);
+            }
+        }
+    }
+
+    private void analyzeImports(CompilationUnit unit) {
+        for (Declaration declaration : unit.declarations()) {
+            if (!(declaration instanceof ImportDeclaration importDeclaration)) {
+                continue;
+            }
+            String importedModuleName = importDeclaration.moduleName();
+            if (importedModuleName.equals(unit.sourceFileName())) {
+                reportError("E2047", "A file cannot import itself", importDeclaration.span());
+                continue;
+            }
+            Scope importedScope = unitNamesToScopesMapper.get(importedModuleName);
+            if (importedScope == null) {
+                reportError("E2048", "No such file was found to import", importDeclaration.span());
+                continue;
+            }
+            if (!unitScopes.get(unit).addImportedScope(importedScope)) {
+                reportError("E2049", "Duplicate imports of a file found within the same target file",
+                        importDeclaration.span());
+                continue;
+            }
+            Symbol module = new Symbol(importDeclaration.usableName(), SymbolKind.MODULE, VOID_TYPE, false,
+                    List.of(), importDeclaration.span(), importDeclaration, unit);
+            if (!unitScopes.get(unit).define(module)) {
+                reportDuplicateSymbol(module, module.declarationSpan(), unitScopes.get(unit));
             }
         }
     }
@@ -388,6 +424,8 @@ public final class IrisSemanticAnalyzer {
             case CallExpression callExpression -> analyzeCallExpression(callExpression, scope);
             case GroupingExpression groupingExpression -> analyzeGroupingExpression(groupingExpression, scope);
             case IdentifierExpression identifierExpression -> analyzeIdentifierExpression(identifierExpression, scope);
+            case ImportedIdentifierExpression importedIdentifier ->
+                analyzeImportedIdentifier(importedIdentifier, scope);
             case LiteralExpression literalExpression -> analyzeLiteralExpression(literalExpression);
             case UnaryExpression unaryExpression -> analyzeUnaryExpression(unaryExpression, scope);
             case ArrayLiteralExpression arrayExpression -> analyzeArrayExpression(arrayExpression, scope);
@@ -513,16 +551,38 @@ public final class IrisSemanticAnalyzer {
     }
 
     private TypeInfo analyzeCallExpression(CallExpression callExpression, Scope scope) {
-        if (!(callExpression.callee() instanceof IdentifierExpression identifier)) {
+        Scope usedScope;
+        IdentifierExpression identifier;
+        if (callExpression.callee() instanceof IdentifierExpression) {
+            usedScope = scope;
+            identifier = (IdentifierExpression) callExpression.callee();
+        } else if (callExpression.callee() instanceof ImportedIdentifierExpression importedIdentifier) {
+            Optional<Symbol> module = scope.resolveVariable(importedIdentifier.moduleUsableName());
+            if (!module.isPresent()) {
+                reportError("E2050", "No such file was imported: " + importedIdentifier.moduleUsableName(),
+                        importedIdentifier.span());
+                return ERROR_TYPE;
+            }
+            if (module.get().kind() != SymbolKind.MODULE) {
+                reportError("E2051", "Only module-file symbols can be used in imported-identifier expressions",
+                        importedIdentifier.span());
+                return ERROR_TYPE;
+            }
+            ImportDeclaration importDeclaration = (ImportDeclaration) module.get().declaration();
+            String moduleName = importDeclaration.moduleName();
+            usedScope = unitNamesToScopesMapper.get(moduleName);
+            identifier = (IdentifierExpression) importedIdentifier.identifierExpression();
+            semanticModel.bindResolution(importedIdentifier, module.get().declaration());
+        } else {
             reportError("E2017", "Function calls must target a named function", callExpression.callee().span());
             for (Expression argument : callExpression.arguments()) {
                 analyzeExpression(argument, scope);
             }
             return ERROR_TYPE;
         }
-        List<Symbol> symbols = scope.resolveFunctions(identifier.name());
+        List<Symbol> symbols = usedScope.resolveFunctions(identifier.name());
         if (symbols.isEmpty()) {
-            if (scope.resolveVariable(identifier.name()).isPresent()) {
+            if (usedScope.resolveVariable(identifier.name()).isPresent()) {
                 reportError("E2018", "'" + identifier.name() + "' is not a function", identifier.span());
             } else {
                 reportError("E2010", "Function name '" + identifier.name() + "' does not exist", identifier.span());
@@ -555,7 +615,7 @@ public final class IrisSemanticAnalyzer {
                 }
             }
             int candidateScore = getCandidateScore(candidate, argumentTypes, argumentsSize);
-            if (candidateScore <= 0) {
+            if (candidateScore < 0) {
                 continue;
             }
             candidateScore -= (candidateParametersSize - argumentsSize);
@@ -606,6 +666,25 @@ public final class IrisSemanticAnalyzer {
         }
         semanticModel.bindResolution(identifierExpression, symbol.get().declaration());
         return symbol.get().type();
+    }
+
+    private TypeInfo analyzeImportedIdentifier(ImportedIdentifierExpression importedIdentifier, Scope scope) {
+        Optional<Symbol> module = scope.resolveVariable(importedIdentifier.moduleUsableName());
+        if (!module.isPresent()) {
+            reportError("E2050", "No such file was imported: " + importedIdentifier.moduleUsableName(),
+                    importedIdentifier.span());
+            return ERROR_TYPE;
+        }
+        if (module.get().kind() != SymbolKind.MODULE) {
+            reportError("E2051", "Only module-file symbols can be used in imported-identifier expressions",
+                    importedIdentifier.span());
+            return ERROR_TYPE;
+        }
+        ImportDeclaration importDeclaration = (ImportDeclaration) module.get().declaration();
+        String moduleName = importDeclaration.moduleName();
+        Scope importedScope = unitNamesToScopesMapper.get(moduleName);
+        semanticModel.bindResolution(importedIdentifier, module.get().declaration());
+        return analyzeIdentifierExpression(importedIdentifier.identifierExpression(), importedScope);
     }
 
     private TypeInfo analyzeLiteralExpression(LiteralExpression literalExpression) {

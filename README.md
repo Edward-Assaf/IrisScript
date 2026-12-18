@@ -1,4 +1,4 @@
-# IrisScript Language (v.1.4.1)
+# IrisScript Language (v.1.4.2)
 
 IrisScript is a statically typed, structured programming language designed for clarity, safety, and seamless execution on the Java Virtual Machine. IrisScript compiles into Java source code, which is then compiled and executed using an installed Java Development Kit (JDK).
 
@@ -26,6 +26,7 @@ This repository contains the language specification, compiler pipeline, diagnost
   - [Console Output: The Terminal Statement](#console-output-the-terminal-statement)
   - [Functions and Signatures](#functions-and-signatures)
   - [Scope Rules: Unit-Local vs Global](#scope-rules-unit-local-vs-global)
+  - [Modules & Importing](#modules--importing)
   - [Program Entry Points and Execution Modes](#program-entry-points-and-execution-modes)
 - [Diagnostic and Error Code Catalog](#diagnostic-and-error-code-catalog)
 - [Compiler Architecture and Pipeline](#compiler-architecture-and-pipeline)
@@ -216,7 +217,7 @@ The following reserved words cannot be used as identifiers:
     if         integer    length     otherwise  return
     size       skip       switch     terminal   text
     true       type       typecast   variable   void
-    when       while      foreach
+    when       while      foreach    imported   as
 
 #### Comments
 
@@ -833,6 +834,61 @@ IrisScript uses lexical block scoping. Variables declared inside a block (`{ ...
 
 ---
 
+### Modules & Importing
+
+A typical IrisScript project consists of multiple .iris files, called *modules*, living in the same directory/folder. Each file, or module, consists of independent declarations. Any declaration within a module is private to that module, unless:
+
+1. The declaration is global, declared using the `global` keyword. A global declaration is directly accessible by any other module within the same project by reference, and is subject to *variable shadowing*.
+2. The module is imported by another module using the `import` keyword. An imported module's declarations become visible within the module in which it was imported only, and the declarations are only accessible via an *imported-identifier expression*, avoiding naming conflicts and unwanted variable shadowing.
+
+#### Import Declarations
+
+The syntax for import declarations is as follows:
+
+```
+import "modulename.iris" as module_name;
+```
+
+- `"modulename.iris"` is a text literal that represents the module file's name, including the '.iris' extension. Writing a nonexistent module file's name raises error E2048.
+- `module_name` is an identifier that can be used to reference the imported module. This identifier is registered as a symbol and cannot be reused to declare functions or variables within the same file.
+
+**Note:** Import declarations are always analyzed before top-level declarations. A result of this decision is that even if an import declaration was declared at the end of the file, it will be analyzed, and its symbol registered, before any function or variable declarations within the file.
+
+#### Imported-Identifier Expressions
+
+An *import-identifier expression* is the kind of expression that can be used to access declarations within an **imported** module. Attempting to use this expression for nonexistent modules or modules that are not imported will raise error E2050. The syntax is as follows:
+
+```
+module_name -> identifier
+```
+
+#### An Example
+
+File: library.iris
+
+```
+variable x integer = 12;
+
+function f void () {
+    terminal "hi\n";
+}
+```
+
+File: main.iris
+
+```
+import "library.iris" as lib;
+
+function main void () {
+    terminal i"${lib->x}\n";
+    lib->f();
+}
+```
+
+Module `main.iris` is able to access declarations from `library.iris` using the `->` syntax explained earlier. This way, both unit scopes are protected from variable shadowing and naming conflicts.
+
+---
+
 ### Program Entry Points and Execution Modes
 
 IrisScript supports two execution paradigms.
@@ -903,6 +959,8 @@ The compiler features categorized error reporting.
 | E1027 | Error | Missing semicolon or illegal statement in `for` initializations. |
 | E1028 | Error | Expected semicolon after variable declaration in `foreach`. |
 | E1029 | Error | Parameter with no default value appeared after default parameter. |
+| E1030 | Error | Expected module-file-name text literal after `import`. |
+| E1031 | Error | Expected `as` clause for `import` declaration. |
 
 ### Semantic Diagnostics (E2xxx, W2xxx)
 
@@ -954,6 +1012,11 @@ The compiler features categorized error reporting.
 | E2044 | Error | Only iterable expressions can be used in a `foreach` loop. |
 | E2045 | Error | Assignment expression's target is an index expression with an invalid target type. |
 | E2046 | Error | Ambiguous call expression. |
+| E2047 | Error | A file cannot import itself. |
+| E2048 | Error | No such file was found to import. |
+| E2049 | Error | Duplicate imports of a file found within the same target file. |
+| E2050 | Error | No such file was imported. |
+| E2051 | Error | Only module-file symbols can be used in imported-identifier expressions. |
 | W2001 | Warning | Potential loss of precision converting decimal to integer. |
 
 ### Build and Execution Diagnostics (E3xxx)

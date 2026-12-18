@@ -16,6 +16,7 @@ import irisscript.ast.AstNode;
 import irisscript.ast.CompilationUnit;
 import irisscript.ast.declarations.Declaration;
 import irisscript.ast.declarations.FunctionDeclaration;
+import irisscript.ast.declarations.ImportDeclaration;
 import irisscript.ast.declarations.ParameterDeclaration;
 import irisscript.ast.expressions.*;
 import irisscript.ast.statements.*;
@@ -36,6 +37,8 @@ public final class JavaCodeGenerator {
     private final JavaNameMangler nameMangler = new JavaNameMangler();
 
     private final Map<CompilationUnit, String> classNames = new IdentityHashMap<>();
+
+    private final Map<String, String> unitNamesToClassNamesMapper = new HashMap<>();
 
     private final Map<AstNode, String> declarationJavaNames = new IdentityHashMap<>();
 
@@ -67,6 +70,7 @@ public final class JavaCodeGenerator {
             String stem = dot > 0 ? filename.substring(0, dot) : filename;
             String className = toClassName(stem) + "Module" + unit.span().sourceID();
             classNames.put(unit, className);
+            unitNamesToClassNamesMapper.put(unit.sourceFileName(), className);
         }
         boolean deferTopLevelExecution = !hasAnyMainDeclaration(units) && hasExecutableTopLevelStatements(units);
         List<GeneratedSource> result = new ArrayList<>();
@@ -87,8 +91,6 @@ public final class JavaCodeGenerator {
             for (Declaration declaration : unit.declarations()) {
                 if (declaration instanceof FunctionDeclaration function && !function.isGlobal()) {
                     emitFunction(function);
-                } else if (!(declaration instanceof FunctionDeclaration)) {
-                    throw new IllegalStateException("Cannot generate Java from error declaration");
                 }
             }
             indent--;
@@ -485,6 +487,7 @@ public final class JavaCodeGenerator {
         switch (expression) {
             case LiteralExpression literal -> emitLiteral(literal.value());
             case IdentifierExpression identifier -> emitResolvedReference(identifier, identifier.name());
+            case ImportedIdentifierExpression importedIdentifier -> emitImportedIdentifier(importedIdentifier);
             case GroupingExpression grouping -> {
                 out.append('(');
                 emitExpression(grouping.expression());
@@ -578,6 +581,8 @@ public final class JavaCodeGenerator {
                     } else {
                         emitExpression(call.callee());
                     }
+                } else if (call.callee() instanceof ImportedIdentifierExpression importedIdentifier) {
+                    emitImportedIdentifier(importedIdentifier);
                 } else {
                     emitExpression(call.callee());
                 }
@@ -771,6 +776,7 @@ public final class JavaCodeGenerator {
             case ErrorExpression ignored ->
                 throw new IllegalStateException("Cannot generate Java from ErrorExpression");
         }
+
     }
 
     private void emitExpressionAs(TypeInfo targetType, Expression expression) {
@@ -787,6 +793,20 @@ public final class JavaCodeGenerator {
         } else {
             emitExpression(expression);
         }
+    }
+
+    private void emitImportedIdentifier(ImportedIdentifierExpression importedIdentifier) {
+        AstNode declaration = semanticModel.resolvedDeclaration(importedIdentifier).orElse(null);
+        if (declaration == null) {
+            // This is normally unreachable after successful semantic analysis.
+            out.append(nameMangler.mangle(importedIdentifier.identifierExpression().name()));
+            return;
+        }
+        ImportDeclaration importDeclaration = (ImportDeclaration) declaration;
+        String className = unitNamesToClassNamesMapper.get(importDeclaration.moduleName());
+        out.append(className);
+        out.append('.');
+        out.append(nameMangler.mangle(importedIdentifier.identifierExpression().name()));
     }
 
     private void emitForStatement(ForStatement loop) {

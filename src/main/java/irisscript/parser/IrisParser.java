@@ -28,7 +28,7 @@ public final class IrisParser {
                 "diagnosticsCollector must not be null");
     }
 
-    public CompilationUnit parse(TokenStream tokens) {
+    public CompilationUnit parse(TokenStream tokens, String sourceFileName) {
         this.tokens = Objects.requireNonNull(tokens, "tokens must not be null");
         List<Declaration> declarations = new ArrayList<>();
         List<Statement> statements = new ArrayList<>();
@@ -38,7 +38,8 @@ public final class IrisParser {
             Token startToken = this.tokens.peek();
             boolean isDeclaration = (startToken.type() == TokenType.KEYWORD_FUNCTION)
                     || (startToken.type() == TokenType.KEYWORD_GLOBAL
-                            && this.tokens.peek(1).type() == TokenType.KEYWORD_FUNCTION);
+                            && this.tokens.peek(1).type() == TokenType.KEYWORD_FUNCTION)
+                    || (startToken.type() == TokenType.KEYWORD_IMPORT);
             try {
                 if (this.tokens.match(TokenType.KEYWORD_GLOBAL)) {
                     Token globalToken = this.tokens.previous();
@@ -55,6 +56,8 @@ public final class IrisParser {
                     }
                 } else if (this.tokens.check(TokenType.KEYWORD_FUNCTION)) {
                     declarations.add(parseFunctionDeclaration(false, this.tokens.peek()));
+                } else if (this.tokens.check(TokenType.KEYWORD_IMPORT)) {
+                    declarations.add(parseImportDeclaration());
                 } else {
                     statements.addAll(parseStatement());
                 }
@@ -73,7 +76,7 @@ public final class IrisParser {
         }
         Token lastToken = this.tokens.peek();
         SourceSpan unitSpan = spanFrom(firstToken, lastToken);
-        return new CompilationUnit(declarations, statements, unitSpan);
+        return new CompilationUnit(declarations, statements, unitSpan, sourceFileName);
     }
 
     // ==========================================
@@ -120,6 +123,17 @@ public final class IrisParser {
         BlockStatement body = parseBlockStatement();
         SourceSpan span = SourceSpan.covering(declarationStart.span(), body.span());
         return new FunctionDeclaration(nameToken.lexeme(), parameters, returnType, body, span, isGlobal);
+    }
+
+    private ImportDeclaration parseImportDeclaration() {
+        Token importToken = tokens.consume();
+        Token module = consume(TokenType.LITERAL_TEXT, "E1030",
+                "Expected module-file-name text literal after 'import'");
+        consume(TokenType.KEYWORD_AS, "E1031", "Expected 'as' clause after module-file-name text literal");
+        Token identifier = consume(TokenType.IDENTIFIER, "E1009", "Expected identifier name for imported file");
+        Token semi = consume(TokenType.DELIMITER_SEMICOLON, "E1005", "Expected ';' after module identifier");
+        return new ImportDeclaration(module.literal().toString(), identifier.lexeme().toString(),
+                spanFrom(importToken, semi));
     }
 
     // ==========================================
@@ -696,6 +710,12 @@ public final class IrisParser {
         }
         if (tokens.match(TokenType.IDENTIFIER)) {
             Token idToken = tokens.previous();
+            if (tokens.match(TokenType.DELIMITER_ARROW)) {
+                Token importedId = consume(TokenType.IDENTIFIER, "E1009", "Expected imported identifier name");
+                IdentifierExpression identifier = new IdentifierExpression(importedId.lexeme(), importedId.span());
+                return new ImportedIdentifierExpression(idToken.lexeme().toString(), identifier,
+                        spanFrom(idToken, importedId));
+            }
             return new IdentifierExpression(idToken.lexeme(), idToken.span());
         }
         if (tokens.match(TokenType.KEYWORD_SWITCH)) {
@@ -867,7 +887,8 @@ public final class IrisParser {
     private boolean isStatementStart(TokenType type) {
         return switch (type) {
             case KEYWORD_IF, KEYWORD_WHILE, KEYWORD_RETURN, KEYWORD_BREAK, KEYWORD_SKIP, KEYWORD_VARIABLE,
-                    KEYWORD_CONSTANT, DELIMITER_LBRACE, KEYWORD_GLOBAL, KEYWORD_TERMINAL, KEYWORD_SWITCH, KEYWORD_FOR ->
+                    KEYWORD_CONSTANT, DELIMITER_LBRACE, KEYWORD_GLOBAL, KEYWORD_TERMINAL, KEYWORD_SWITCH, KEYWORD_FOR,
+                    KEYWORD_IMPORT ->
                 true;
             default -> false;
         };

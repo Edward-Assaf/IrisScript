@@ -422,6 +422,8 @@ public final class IrisLexer {
             Map.entry("otherwise", TokenType.KEYWORD_OTHERWISE),
             Map.entry("typecast", TokenType.KEYWORD_TYPECAST),
             Map.entry("for", TokenType.KEYWORD_FOR),
-            Map.entry("foreach", TokenType.KEYWORD_FOREACH));
+            Map.entry("foreach", TokenType.KEYWORD_FOREACH),
+            Map.entry("import", TokenType.KEYWORD_IMPORT),
+            Map.entry("as", TokenType.KEYWORD_AS));
 
 }

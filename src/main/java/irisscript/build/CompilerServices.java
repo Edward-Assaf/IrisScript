@@ -123,7 +123,7 @@ public final class CompilerServices {
     }
 
     public static void help() {
-        System.out.println("IrisScript Compiler v1.4.1");
+        System.out.println("IrisScript Compiler v1.4.2");
         System.out.println("Usage: irisscript <command> [options]");
         System.out.println("Commands:");
         System.out.println("  build  Build the project and compile source code to Java Source Code");
@@ -145,7 +145,7 @@ public final class CompilerServices {
         List<CompilationUnit> units = new ArrayList<>();
         for (int i = 0; i < sourceManager.getNumberOfFiles(); i++) {
             TokenStream tokens = lexer.tokenize(sourceManager.get(i));
-            units.add(parser.parse(tokens));
+            units.add(parser.parse(tokens, sourceManager.get(i).getShortName()));
         }
         SemanticModel semanticModel = analyzer.analyze(units);
         return new AnalysisResult(List.copyOf(units), semanticModel);
