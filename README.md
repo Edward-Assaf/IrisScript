@@ -1111,11 +1111,7 @@ Pass arguments to the program:
 
     function main void() {
         variable num integer = 7;
-        terminal "Factorial of ";
-        terminal num;
-        terminal " is: ";
-        terminal factorial(num);
-        terminal "\n";
+        terminal i"Factorial of ${num} is: ${factorial(num)}\n";
     }
 
 ### 2. Multi-File Global State and Functions
@@ -1127,13 +1123,7 @@ File: config.iris
 
     global function logRun void(variable label text) {
         currentRuns = currentRuns + 1;
-        terminal "[";
-        terminal APP_NAME;
-        terminal "] Run #";
-        terminal currentRuns;
-        terminal ": ";
-        terminal label;
-        terminal "\n";
+        terminal i"[${APP_NAME}] Run #${currentRuns}: ${label}\n";
     }
 
 File: main.iris
@@ -1155,14 +1145,10 @@ Run both files together:
         variable decVal decimal = 10.5;
 
         variable sum decimal = intVal + decVal;
-        terminal "Sum: ";
-        terminal sum;
-        terminal "\n";
+        terminal i"Sum: ${sum}\n";
 
         variable truncated integer = decVal;
-        terminal "Truncated: ";
-        terminal truncated;
-        terminal "\n";
+        terminal i"Truncated: ${truncated}\n";
     }
 
 ### 4. While Loops with Skip and Break
@@ -1170,18 +1156,14 @@ Run both files together:
     function main void() {
         variable count integer = 0;
         terminal "Even numbers up to 10:\n";
-
         while (count < 20) {
             count = count + 1;
-
             if (count % 2 != 0) {
                 skip;
             }
-
             if (count > 10) {
                 break;
             }
-
             terminal "  -> ";
             terminal count;
             terminal "\n";
