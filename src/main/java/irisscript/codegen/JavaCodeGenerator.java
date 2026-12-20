@@ -601,7 +601,9 @@ public final class JavaCodeGenerator {
                     }
                 }
                 for (int i = call.arguments().size(); i < function.parameters().size(); i++) {
-                    out.append(", ");
+                    if (i > 0) {
+                        out.append(", ");
+                    }
                     ParameterDeclaration parameter = function.parameters().get(i);
                     emitExpressionAs(toTypeInfo(parameter.type()), parameter.defaultValue());
                 }

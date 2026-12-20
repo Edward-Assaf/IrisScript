@@ -553,6 +553,7 @@ public final class IrisSemanticAnalyzer {
     private TypeInfo analyzeCallExpression(CallExpression callExpression, Scope scope) {
         Scope usedScope;
         IdentifierExpression identifier;
+        boolean imported = false;
         if (callExpression.callee() instanceof IdentifierExpression) {
             usedScope = scope;
             identifier = (IdentifierExpression) callExpression.callee();
@@ -572,6 +573,7 @@ public final class IrisSemanticAnalyzer {
             String moduleName = importDeclaration.moduleName();
             usedScope = unitNamesToScopesMapper.get(moduleName);
             identifier = (IdentifierExpression) importedIdentifier.identifierExpression();
+            imported = true;
             semanticModel.bindResolution(importedIdentifier, module.get().declaration());
         } else {
             reportError("E2017", "Function calls must target a named function", callExpression.callee().span());
@@ -604,6 +606,9 @@ public final class IrisSemanticAnalyzer {
         int argumentsSize = callExpression.arguments().size();
         boolean ambiguous = false;
         for (Symbol candidate : symbols) {
+            if (imported && callCandidateIsNoExport(candidate)) {
+                continue;
+            }
             int candidateParametersSize = candidate.parameterTypes().size();
             int numberOfDefaultParameters = getNumberOfDefaultParameters(candidate);
             if (candidateParametersSize != argumentsSize) {
@@ -654,6 +659,11 @@ public final class IrisSemanticAnalyzer {
     }
 
     private TypeInfo analyzeIdentifierExpression(IdentifierExpression identifierExpression, Scope scope) {
+        return analyzeIdentifierExpression(identifierExpression, scope, false);
+    }
+
+    private TypeInfo analyzeIdentifierExpression(IdentifierExpression identifierExpression, Scope scope,
+            boolean imported) {
         Optional<Symbol> symbol = scope.resolveVariable(identifierExpression.name());
         if (!symbol.isPresent()) {
             if (!scope.resolveFunctions(identifierExpression.name()).isEmpty()) {
@@ -663,6 +673,13 @@ public final class IrisSemanticAnalyzer {
                         identifierExpression.span());
             }
             return ERROR_TYPE;
+        }
+        if (symbol.get().declaration() instanceof VariableDeclarationStatement) {
+            VariableDeclarationStatement declaration = (VariableDeclarationStatement) symbol.get().declaration();
+            if (imported && declaration.noexport()) {
+                reportError("E2052", "Variable is declared with 'noexport' and can't be used in other module files",
+                        declaration.span(), "It is used here", identifierExpression.span());
+            }
         }
         semanticModel.bindResolution(identifierExpression, symbol.get().declaration());
         return symbol.get().type();
@@ -684,7 +701,7 @@ public final class IrisSemanticAnalyzer {
         String moduleName = importDeclaration.moduleName();
         Scope importedScope = unitNamesToScopesMapper.get(moduleName);
         semanticModel.bindResolution(importedIdentifier, module.get().declaration());
-        return analyzeIdentifierExpression(importedIdentifier.identifierExpression(), importedScope);
+        return analyzeIdentifierExpression(importedIdentifier.identifierExpression(), importedScope, true);
     }
 
     private TypeInfo analyzeLiteralExpression(LiteralExpression literalExpression) {
@@ -933,6 +950,11 @@ public final class IrisSemanticAnalyzer {
     // ==========================================
     // Helpers
     // ==========================================
+
+    private boolean callCandidateIsNoExport(Symbol candidate) {
+        FunctionDeclaration declaration = (FunctionDeclaration) candidate.declaration();
+        return declaration.noexport();
+    }
 
     private int getNumberOfDefaultParameters(Symbol functionSymbol) {
         if (functionSymbol.kind() != SymbolKind.FUNCTION) {

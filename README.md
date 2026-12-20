@@ -1,4 +1,4 @@
-# IrisScript Language (v.1.4.2)
+# IrisScript Language (v.1.4.3)
 
 IrisScript is a statically typed, structured programming language designed for clarity, safety, and seamless execution on the Java Virtual Machine. IrisScript compiles into Java source code, which is then compiled and executed using an installed Java Development Kit (JDK).
 
@@ -471,6 +471,8 @@ And it follows the same rules of a switch statement mentioned above, except for 
         otherwise -> 50;
     }; // prints 50
 
+---
+
 ### Loops (while, for, foreach)
 
 IrisScript provides both `while` loops and C/Java-style `for` loops for structured repetition, as well as modern range-based `for` loops via the `foreach` loop construct. Braces are strictly mandatory for all loop bodies.
@@ -887,6 +889,27 @@ function main void () {
 
 Module `main.iris` is able to access declarations from `library.iris` using the `->` syntax explained earlier. This way, both unit scopes are protected from variable shadowing and naming conflicts.
 
+#### The `noexport` Keyword
+
+A declaration declared with `noexport` is excluded from access when its module is imported. Attempting to access `noexport` declarations with an imported-identifier expression raises error E2052.
+
+```
+noexport variable x integer = 12;
+noexport function f void () {}
+```
+
+Much like `global`, a `noexport` declaration must be a top-level declaration, and it is prohibited to declare `noexport` variables within a local scope. Additionally, a declaration must either be `global`, `noexport` or neither (default). Both declaration keywords cannot be given for the same declaration. The following is the table of access levels for declarations:
+
+| Access Level | `noexport` Declarations | Default Declarations | `global` Declarations |
+|:---|:---|:---|:---|
+| **Within its Module** | Accessible | Accessible | Accessible |
+| **Within an Importing Module** | **Inaccessible** | Accessible | Accessible |
+| **Within an Independent Module** | **Inaccessible** | **Inaccessible** | Accessible |
+
+**Note:** A function declaration declared with `noexport` only hides that specific override of the function. When a call expression is evaluated to pick the best-matching function declaration among the overloads, the specific overloads marked as `noexport` are excluded from the evaluation, and a secondary best-match might be picked, if it exists.
+
+If no match is found among the remaining function declarations in the evaluation, but a match *did exist* among the excluded `noexport` function declarations, the compiler will report that no matching overload is found, and **not** that a matching overload was found but is inaccessible due to `noexport`. This behavior is intentional and documented to avoid confusion.
+
 ---
 
 ### Program Entry Points and Execution Modes
@@ -942,7 +965,7 @@ The compiler features categorized error reporting.
 | E1010 | Error | Constant declaration must have an initializer. |
 | E1011 | Error | Expected `variable` or `constant` keyword. |
 | E1012 | Error | Expected function or variable declaration after `global`. |
-| E1013 | Error | Global declaration attempted inside a local block. |
+| E1013 | Error | `global` declaration attempted inside a local block. |
 | E1014 | Error | Expected closing bracket for array declaration. |
 | E1015 | Error | Expected closing brace after array literal. |
 | E1016 | Error | Expected closing bracket for index expression. |
@@ -961,6 +984,9 @@ The compiler features categorized error reporting.
 | E1029 | Error | Parameter with no default value appeared after default parameter. |
 | E1030 | Error | Expected module-file-name text literal after `import`. |
 | E1031 | Error | Expected `as` clause for `import` declaration. |
+| E1032 | Error | Expected function or variable declaration after `noexport`. |
+| E1033 | Error | `import` declaration attempted inside a local block. |
+| E1034 | Error | `noexport` declaration attempted inside a local block. |
 
 ### Semantic Diagnostics (E2xxx, W2xxx)
 
@@ -1017,6 +1043,7 @@ The compiler features categorized error reporting.
 | E2049 | Error | Duplicate imports of a file found within the same target file. |
 | E2050 | Error | No such file was imported. |
 | E2051 | Error | Only module-file symbols can be used in imported-identifier expressions. |
+| E2052 | Error | Attempted to access a declaration declared with 'noexport' from an imported module. |
 | W2001 | Warning | Potential loss of precision converting decimal to integer. |
 
 ### Build and Execution Diagnostics (E3xxx)

@@ -36,26 +36,36 @@ public final class IrisParser {
         while (!this.tokens.isAtEnd()) {
             int startIndex = this.tokens.getPosition();
             Token startToken = this.tokens.peek();
-            boolean isDeclaration = (startToken.type() == TokenType.KEYWORD_FUNCTION)
-                    || (startToken.type() == TokenType.KEYWORD_GLOBAL
-                            && this.tokens.peek(1).type() == TokenType.KEYWORD_FUNCTION)
-                    || (startToken.type() == TokenType.KEYWORD_IMPORT);
+            boolean isDeclaration = isDeclaration(startToken);
             try {
                 if (this.tokens.match(TokenType.KEYWORD_GLOBAL)) {
                     Token globalToken = this.tokens.previous();
                     if (tokens.check(TokenType.KEYWORD_FUNCTION)) {
-                        declarations.add(parseFunctionDeclaration(true, globalToken));
+                        declarations.add(parseFunctionDeclaration(true, false, globalToken));
                     } else if (tokens.match(TokenType.KEYWORD_VARIABLE, TokenType.KEYWORD_CONSTANT)) {
                         boolean isConstant = tokens.previous().type() == TokenType.KEYWORD_CONSTANT;
-                        statements.addAll(parseVariableOrConstantDeclaration(tokens.previous(), isConstant, true,
+                        statements.addAll(parseVariableOrConstantDeclaration(tokens.previous(), isConstant, true, false,
                                 globalToken));
                     } else {
                         reportError("E1012", "Expected function or variable declaration after 'global'",
                                 this.tokens.peek().span());
                         throw new ParseException();
                     }
+                } else if (this.tokens.match(TokenType.KEYWORD_NOEXPORT)) {
+                    Token exportToken = this.tokens.previous();
+                    if (tokens.check(TokenType.KEYWORD_FUNCTION)) {
+                        declarations.add(parseFunctionDeclaration(false, true, exportToken));
+                    } else if (tokens.match(TokenType.KEYWORD_VARIABLE, TokenType.KEYWORD_CONSTANT)) {
+                        boolean isConstant = tokens.previous().type() == TokenType.KEYWORD_CONSTANT;
+                        statements.addAll(parseVariableOrConstantDeclaration(tokens.previous(), isConstant, false, true,
+                                exportToken));
+                    } else {
+                        reportError("E1032", "Expected function or variable declaration after 'noexport'",
+                                this.tokens.peek().span());
+                        throw new ParseException();
+                    }
                 } else if (this.tokens.check(TokenType.KEYWORD_FUNCTION)) {
-                    declarations.add(parseFunctionDeclaration(false, this.tokens.peek()));
+                    declarations.add(parseFunctionDeclaration(false, false, this.tokens.peek()));
                 } else if (this.tokens.check(TokenType.KEYWORD_IMPORT)) {
                     declarations.add(parseImportDeclaration());
                 } else {
@@ -83,7 +93,7 @@ public final class IrisParser {
     // Declarations
     // ==========================================
 
-    private FunctionDeclaration parseFunctionDeclaration(boolean isGlobal, Token declarationStart) {
+    private FunctionDeclaration parseFunctionDeclaration(boolean isGlobal, boolean noexport, Token declarationStart) {
         tokens.consume(); // 'function'
         Token nameToken = consume(TokenType.IDENTIFIER, "E1009", "Expected function name");
         TypeNode returnType = parseType();
@@ -122,7 +132,7 @@ public final class IrisParser {
         consume(TokenType.DELIMITER_RPAREN, "E1003", "Expected ')' after parameters");
         BlockStatement body = parseBlockStatement();
         SourceSpan span = SourceSpan.covering(declarationStart.span(), body.span());
-        return new FunctionDeclaration(nameToken.lexeme(), parameters, returnType, body, span, isGlobal);
+        return new FunctionDeclaration(nameToken.lexeme(), parameters, returnType, body, span, isGlobal, noexport);
     }
 
     private ImportDeclaration parseImportDeclaration() {
@@ -146,11 +156,21 @@ public final class IrisParser {
             reportError("E1013", "'global' declarations are only allowed at the top level", globalToken.span());
             throw new ParseException();
         }
+        if (tokens.match(TokenType.KEYWORD_IMPORT)) {
+            Token importToken = tokens.previous();
+            reportError("E1033", "'import' declarations are only allowed at the top level", importToken.span());
+            throw new ParseException();
+        }
+        if (tokens.match(TokenType.KEYWORD_NOEXPORT)) {
+            Token noexportToken = tokens.previous();
+            reportError("E1034", "'noexport' declarations are only allowed at the top level", noexportToken.span());
+            throw new ParseException();
+        }
         if (tokens.match(TokenType.KEYWORD_VARIABLE)) {
-            return parseVariableOrConstantDeclaration(tokens.previous(), false, false, tokens.previous());
+            return parseVariableOrConstantDeclaration(tokens.previous(), false, false, false, tokens.previous());
         }
         if (tokens.match(TokenType.KEYWORD_CONSTANT)) {
-            return parseVariableOrConstantDeclaration(tokens.previous(), true, false, tokens.previous());
+            return parseVariableOrConstantDeclaration(tokens.previous(), true, false, false, tokens.previous());
         }
         if (tokens.check(TokenType.KEYWORD_IF)) {
             return List.of(parseIfStatement());
@@ -186,7 +206,7 @@ public final class IrisParser {
     }
 
     private List<Statement> parseVariableOrConstantDeclaration(Token keywordToken, boolean isConstant,
-            boolean isGlobal, Token declarationStart) {
+            boolean isGlobal, boolean noexport, Token declarationStart) {
         List<Token> nameTokens = new ArrayList<>();
         nameTokens.add(consume(TokenType.IDENTIFIER, "E1009", "Expected variable name"));
         while (tokens.match(TokenType.DELIMITER_COMMA)) {
@@ -216,7 +236,7 @@ public final class IrisParser {
         for (int i = 0; i < nameTokens.size(); i++) {
             Expression initializer = initializers.isEmpty() ? null : initializers.get(i);
             result.add(new VariableDeclarationStatement(nameTokens.get(i).lexeme(), type, initializer, isConstant, span,
-                    isGlobal));
+                    isGlobal, noexport));
         }
         return result;
     }
@@ -271,7 +291,8 @@ public final class IrisParser {
         if (tokens.match(TokenType.KEYWORD_VARIABLE, TokenType.KEYWORD_CONSTANT)) {
             Token variableStart = tokens.previous();
             boolean isConstant = (variableStart.type() == TokenType.KEYWORD_CONSTANT);
-            initializations = parseVariableOrConstantDeclaration(variableStart, isConstant, false, variableStart);
+            initializations = parseVariableOrConstantDeclaration(variableStart, isConstant, false, false,
+                    variableStart);
         } else if (!tokens.check(TokenType.DELIMITER_SEMICOLON)) {
             do {
                 Expression expression = parseExpression();
@@ -318,7 +339,7 @@ public final class IrisParser {
         consume(TokenType.DELIMITER_RPAREN, "E1003", "Expected ')' after 'foreach' iterable");
         BlockStatement body = parseBlockStatement();
         VariableDeclarationStatement variable = new VariableDeclarationStatement(variableName.lexeme(), null, null,
-                isConstant, spanFrom(variableStart, variableName), false);
+                isConstant, spanFrom(variableStart, variableName), false, false);
         SourceSpan span = SourceSpan.covering(foreachKeyword.span(), body.span());
         return new ForEachStatement(variable, iterable, body, span);
     }
@@ -826,6 +847,15 @@ public final class IrisParser {
     // ==========================================
     // Helper & Error Recovery Methods
     // ==========================================
+
+    private boolean isDeclaration(Token startToken) {
+        return (startToken.type() == TokenType.KEYWORD_FUNCTION)
+                || (startToken.type() == TokenType.KEYWORD_GLOBAL
+                        && this.tokens.peek(1).type() == TokenType.KEYWORD_FUNCTION)
+                || (startToken.type() == TokenType.KEYWORD_NOEXPORT
+                        && this.tokens.peek(1).type() == TokenType.KEYWORD_FUNCTION)
+                || (startToken.type() == TokenType.KEYWORD_IMPORT);
+    }
 
     private Token consume(TokenType expected, String code, String message) {
         if (tokens.check(expected)) {
