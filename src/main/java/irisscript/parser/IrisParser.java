@@ -478,7 +478,9 @@ public final class IrisParser {
     private Expression parseTernary() {
         if (tokens.match(TokenType.OPERATOR_QUESTION)) {
             Token questionToken = tokens.previous();
+            consume(TokenType.DELIMITER_LPAREN, "E1008", "Expected '(' befpre ternary condition");
             Expression condition = parseExpression();
+            consume(TokenType.DELIMITER_RPAREN, "E1003", "Expected ')' after ternary condition");
             consume(TokenType.DELIMITER_ARROW, "E1017", "Expected '->' after ternary condition");
             Expression ifTrue = parseExpression();
             consume(TokenType.DELIMITER_COLON, "E1018", "Expected ':' between ternary branches");

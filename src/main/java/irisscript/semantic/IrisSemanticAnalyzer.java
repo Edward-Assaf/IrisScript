@@ -1,5 +1,6 @@
 package irisscript.semantic;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -59,6 +60,8 @@ public final class IrisSemanticAnalyzer {
 
     public static final TypeInfo VOID_TYPE = new TypeInfo(SemanticType.VOID, 0);
 
+    private static final Path workingDirectory = Path.of(System.getProperty("user.dir"));
+
     public IrisSemanticAnalyzer(DiagnosticsCollector diagnosticsCollector) {
         this.diagnosticsCollector = Objects.requireNonNull(diagnosticsCollector,
                 "diagnosticsCollector must not be null");
@@ -110,7 +113,7 @@ public final class IrisSemanticAnalyzer {
             if (!(declaration instanceof ImportDeclaration importDeclaration)) {
                 continue;
             }
-            String importedModuleName = importDeclaration.moduleName();
+            String importedModuleName = workingDirectory.resolve(importDeclaration.moduleName()).toString();
             if (importedModuleName.equals(unit.sourceFileName())) {
                 reportError("E2047", "A file cannot import itself", importDeclaration.span());
                 continue;
@@ -571,7 +574,7 @@ public final class IrisSemanticAnalyzer {
             }
             ImportDeclaration importDeclaration = (ImportDeclaration) module.get().declaration();
             String moduleName = importDeclaration.moduleName();
-            usedScope = unitNamesToScopesMapper.get(moduleName);
+            usedScope = unitNamesToScopesMapper.get(workingDirectory.resolve(moduleName).toString());
             identifier = (IdentifierExpression) importedIdentifier.identifierExpression();
             imported = true;
             semanticModel.bindResolution(importedIdentifier, module.get().declaration());
@@ -699,7 +702,7 @@ public final class IrisSemanticAnalyzer {
         }
         ImportDeclaration importDeclaration = (ImportDeclaration) module.get().declaration();
         String moduleName = importDeclaration.moduleName();
-        Scope importedScope = unitNamesToScopesMapper.get(moduleName);
+        Scope importedScope = unitNamesToScopesMapper.get(workingDirectory.resolve(moduleName).toString());
         semanticModel.bindResolution(importedIdentifier, module.get().declaration());
         return analyzeIdentifierExpression(importedIdentifier.identifierExpression(), importedScope, true);
     }

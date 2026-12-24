@@ -52,6 +52,8 @@ public final class JavaCodeGenerator {
 
     private static final String GLOBAL_CLASS = "IrisGlobals";
 
+    private static final Path workingDirectory = Path.of(System.getProperty("user.dir"));
+
     private int internalSwitchVariableID = 0;
 
     public JavaCodeGenerator(SemanticModel semanticModel) {
@@ -66,7 +68,13 @@ public final class JavaCodeGenerator {
         prepareDeclarations(units);
         for (CompilationUnit unit : units) {
             SourceFile source = sources.get(unit.span().sourceID());
-            String filename = Path.of(source.getName()).getFileName().toString();
+            String filename;
+            if (unit.sourceFileName().startsWith("std:")) {
+                int validPartIndex = unit.sourceFileName().indexOf(":") + 1;
+                filename = unit.sourceFileName().substring(validPartIndex);
+            } else {
+                filename = Path.of(source.getName()).getFileName().toString();
+            }
             int dot = filename.lastIndexOf('.');
             String stem = dot > 0 ? filename.substring(0, dot) : filename;
             String className = toClassName(stem) + "Module" + unit.span().sourceID();
@@ -918,7 +926,8 @@ public final class JavaCodeGenerator {
             return;
         }
         ImportDeclaration importDeclaration = (ImportDeclaration) declaration;
-        String className = unitNamesToClassNamesMapper.get(importDeclaration.moduleName());
+        String resolvedModuleName = workingDirectory.resolve(importDeclaration.moduleName()).toString();
+        String className = unitNamesToClassNamesMapper.get(resolvedModuleName);
         out.append(className);
         out.append('.');
         out.append(nameMangler.mangle(importedIdentifier.identifierExpression().name()));

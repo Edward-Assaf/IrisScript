@@ -1,4 +1,4 @@
-# IrisScript Language (v.1.4.4)
+# IrisScript Language (v.1.5)
 
 IrisScript is a statically typed, structured programming language designed for clarity, safety, and seamless execution on the Java Virtual Machine. IrisScript compiles into Java source code, which is then compiled and executed using an installed Java Development Kit (JDK).
 
@@ -394,7 +394,7 @@ The condition expression must evaluate strictly to boolean.
 
 It can be used as a short form of conditionals. Formally:
 
-    ? expr -> br1 : br2
+    ? (expr) -> br1 : br2
 
 is exactly equivalent, in terms of the result, to calling this function:
 
@@ -410,6 +410,8 @@ Both `br1` and `br2` must be expressions, and they must have compatible types. A
     variable x integer = 12;
     variable y text = ? (x % 2 == 0) -> "even" : "odd";
     terminal y; // prints 'even'
+
+**Note:** The requirement of the ternary condition to be grouped inside a pair of `()` was explicitly added as a consequence of the imported identifier expression, to avoid ambiguity when it comes to the use of the `->` operator. 
 
 #### Switch Conditional
 
@@ -1055,6 +1057,12 @@ The compiler features categorized error reporting.
 | E3003 | Error | Program execution was interrupted. |
 | E3004 | Error | JDK discovery, Java compilation, or Java execution failed. |
 | E3005 | Error | Failed to generate Java source code to disk due to illegal top-level statements in script mode. |
+
+### Post-syntactic, Pre-semantic Diagnostics (E4xxx)
+| Code | Severity | Description |
+|:---|:---|:---|
+| E4001 | Error | Standard library is either missing or nonexistent. |
+| E4002 | Error | Internal error while resolving standard libraries. |
 
 ---
 

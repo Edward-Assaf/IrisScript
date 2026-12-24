@@ -1,15 +1,20 @@
 package irisscript.build;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import irisscript.ast.CompilationUnit;
+import irisscript.ast.declarations.Declaration;
+import irisscript.ast.declarations.ImportDeclaration;
 import irisscript.cli.CompilerOptions;
 import irisscript.diagnostics.DiagnosticsCollector;
 import irisscript.diagnostics.DiagnosticCode;
@@ -22,6 +27,7 @@ import irisscript.lexer.IrisLexer;
 import irisscript.lexer.TokenStream;
 import irisscript.parser.IrisParser;
 import irisscript.semantic.IrisSemanticAnalyzer;
+import irisscript.source.SourceFile;
 import irisscript.source.SourceManager;
 import irisscript.source.SourceSpan;
 
@@ -127,7 +133,7 @@ public final class CompilerServices {
     }
 
     public static void help() {
-        System.out.println("IrisScript Compiler v1.4.4");
+        System.out.println("IrisScript Compiler v1.5");
         System.out.println("Usage: irisscript <command> [options]");
         System.out.println("Commands:");
         System.out.println("  build  Build the project and compile source code to Java Source Code");
@@ -149,10 +155,57 @@ public final class CompilerServices {
         List<CompilationUnit> units = new ArrayList<>();
         for (int i = 0; i < sourceManager.getNumberOfFiles(); i++) {
             TokenStream tokens = lexer.tokenize(sourceManager.get(i));
-            units.add(parser.parse(tokens, sourceManager.get(i).getShortName()));
+            units.add(parser.parse(tokens, sourceManager.get(i).getName()));
+        }
+        try {
+            if (!detectStandardDependencies(units, sourceManager, diagnosticsCollector, lexer, parser)) {
+                return new AnalysisResult(List.of(), null);
+            }
+        } catch (IOException exception) {
+            diagnosticsCollector.report(DiagnosticSeverity.ERROR, new DiagnosticCode("E4002"),
+                    "Internal error occured while resolving standard libraries", null);
+            return new AnalysisResult(List.of(), null);
         }
         SemanticModel semanticModel = analyzer.analyze(units);
         return new AnalysisResult(List.copyOf(units), semanticModel);
+    }
+
+    private static boolean detectStandardDependencies(List<CompilationUnit> units, SourceManager sourceManager,
+            DiagnosticsCollector diagnosticsCollector, IrisLexer lexer, IrisParser parser) throws IOException {
+        List<CompilationUnit> standardDependencies = new ArrayList<>();
+        Set<String> importedStdPaths = new HashSet<>();
+        boolean successfulPass = true;
+        for (CompilationUnit unit : units) {
+            for (Declaration declaration : unit.declarations()) {
+                if (!(declaration instanceof ImportDeclaration importDeclaration)) {
+                    continue;
+                }
+                if (!importDeclaration.moduleName().startsWith("std:")) {
+                    continue;
+                }
+                int validPartIndex = importDeclaration.moduleName().indexOf(":") + 1;
+                String validNamePart = importDeclaration.moduleName().substring(validPartIndex);
+                String stdlibPath = Path.of("/stdlib/" + validNamePart).normalize().toString();
+                if (importedStdPaths.contains(stdlibPath)) {
+                    continue;
+                }
+                InputStream stream = CompilerServices.class.getClassLoader().getResourceAsStream(stdlibPath);
+                if (stream == null) {
+                    diagnosticsCollector.report(DiagnosticSeverity.ERROR, new DiagnosticCode("E4001"),
+                            "Standard library '" + validNamePart + "' was not found", importDeclaration.span());
+                    successfulPass = false;
+                    continue;
+                }
+                String libraryCode = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+                SourceFile logicalFile = sourceManager.register(importDeclaration.moduleName(), libraryCode);
+                TokenStream libraryTokenized = lexer.tokenize(logicalFile);
+                CompilationUnit libraryParsed = parser.parse(libraryTokenized, importDeclaration.moduleName());
+                standardDependencies.add(libraryParsed);
+                importedStdPaths.add(stdlibPath);
+            }
+        }
+        units.addAll(standardDependencies);
+        return successfulPass;
     }
 
     private static void deleteTree(Path root) throws IOException {
