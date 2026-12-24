@@ -16,6 +16,7 @@ import irisscript.diagnostics.DiagnosticCode;
 import irisscript.diagnostics.DiagnosticSeverity;
 import irisscript.codegen.GeneratedSource;
 import irisscript.codegen.JavaCodeGenerator;
+import irisscript.codegen.SpecialGenerationException;
 import irisscript.semantic.SemanticModel;
 import irisscript.lexer.IrisLexer;
 import irisscript.lexer.TokenStream;
@@ -54,6 +55,9 @@ public final class CompilerServices {
                 Files.createDirectories(outputFile.getParent());
                 Files.writeString(outputFile, generated.source(), StandardCharsets.UTF_8);
             }
+        } catch (SpecialGenerationException exception) {
+            diagnosticsCollector.report(DiagnosticSeverity.ERROR, new DiagnosticCode(exception.code),
+                    "Failed to generate Java source: " + exception.message, exception.span);
         } catch (IOException | RuntimeException exception) {
             diagnosticsCollector.report(DiagnosticSeverity.ERROR, new DiagnosticCode("E3001"),
                     "Failed to generate Java source: " + exception.getMessage(), units.get(0).span());
@@ -123,7 +127,7 @@ public final class CompilerServices {
     }
 
     public static void help() {
-        System.out.println("IrisScript Compiler v1.4.3");
+        System.out.println("IrisScript Compiler v1.4.4");
         System.out.println("Usage: irisscript <command> [options]");
         System.out.println("Commands:");
         System.out.println("  build  Build the project and compile source code to Java Source Code");

@@ -58,7 +58,8 @@ public final class JavaCodeGenerator {
         this.semanticModel = Objects.requireNonNull(semanticModel);
     }
 
-    public List<GeneratedSource> generate(List<CompilationUnit> units, SourceManager sources) {
+    public List<GeneratedSource> generate(List<CompilationUnit> units, SourceManager sources)
+            throws SpecialGenerationException {
         classNames.clear();
         declarationJavaNames.clear();
         this.internalSwitchVariableID = 0;
@@ -264,7 +265,8 @@ public final class JavaCodeGenerator {
         }
     }
 
-    private void emitTopLevelInitializer(CompilationUnit unit, boolean deferExecutableStatements) {
+    private void emitTopLevelInitializer(CompilationUnit unit, boolean deferExecutableStatements)
+            throws SpecialGenerationException {
         boolean hasInitializer = unit.statements().stream().anyMatch(statement -> {
             if (statement instanceof VariableDeclarationStatement variable) {
                 return !variable.isGlobal() && (variable.initializer() != null || isSizedArray(variable.type()));
@@ -292,11 +294,37 @@ public final class JavaCodeGenerator {
                     out.append(";\n");
                 }
             } else if (!deferExecutableStatements) {
+                if (statement instanceof ForStatement forStatement) {
+                    checkLoopTerminality(forStatement);
+                } else if (statement instanceof WhileStatement whileStatement) {
+                    checkLoopTerminality(whileStatement);
+                }
                 emitStatement(statement);
             }
         }
         indent--;
         emitLine("}");
+    }
+
+    private void checkLoopTerminality(ForStatement statement) throws SpecialGenerationException {
+        if (statement.condition() == null) {
+            throw new SpecialGenerationException("E3005",
+                    "Top-level for-statement may not terminate normally, and that is illegal when execution is in script mode",
+                    statement.span());
+        }
+        if (statement.condition() instanceof LiteralExpression) {
+            throw new SpecialGenerationException("E3005",
+                    "Top-level for-statement may not terminate normally, and that is illegal when execution is in script mode",
+                    statement.condition().span());
+        }
+    }
+
+    private void checkLoopTerminality(WhileStatement statement) throws SpecialGenerationException {
+        if (statement.condition() instanceof LiteralExpression) {
+            throw new SpecialGenerationException("E3005",
+                    "Top-level while-statement may not terminate normally, and that is illegal when execution is in script mode",
+                    statement.condition().span());
+        }
     }
 
     private void emitFunction(FunctionDeclaration function) {
@@ -331,129 +359,189 @@ public final class JavaCodeGenerator {
     @SuppressWarnings("unused")
     private void emitStatement(Statement statement) {
         switch (statement) {
-            case BlockStatement block -> {
-                emitLine("{");
-                indent++;
-                for (Statement child : block.statements()) {
-                    emitStatement(child);
-                }
-                indent--;
-                emitLine("}");
-            }
-            case VariableDeclarationStatement variable -> {
-                emitIndent();
-                if (variable.isConstant()) {
-                    out.append("final ");
-                }
-                out.append(typeMapper.map(variable.type())).append(' ')
-                        .append(getDeclarationName(variable, variable.name()));
-                if (variable.initializer() != null) {
-                    out.append(" = ");
-                    emitExpressionAs(toTypeInfo(variable.type()), variable.initializer());
-                } else if (isSizedArray(variable.type())) {
-                    out.append(" = ");
-                    emitSizedArrayCreation(variable.type());
-                }
-                out.append(";\n");
-            }
-            case ExpressionStatement expression -> {
-                emitIndent();
-                emitExpression(expression.expression());
-                out.append(";\n");
-            }
-            case ReturnStatement ret -> {
-                emitIndent();
-                out.append("return");
-                if (ret.value() != null) {
-                    out.append(' ');
-                    if (currentFunction != null) {
-                        emitExpressionAs(toTypeInfo(currentFunction.returnType()), ret.value());
-                    } else {
-                        emitExpression(ret.value());
-                    }
-                }
-                out.append(";\n");
-            }
-            case IfStatement conditional -> {
-                emitIndent();
-                out.append("if (");
-                emitExpression(conditional.condition());
-                out.append(") ");
-                emitBlockInline(conditional.thenBranch());
-                if (conditional.elseBranch() != null) {
-                    out.append(" else ");
-                    if (conditional.elseBranch() instanceof BlockStatement block) {
-                        emitBlockInline(block);
-                    } else if (conditional.elseBranch() instanceof IfStatement nested) {
-                        emitIfInline(nested);
-                    }
-                }
-                out.append('\n');
-            }
-            case WhileStatement loop -> {
-                emitIndent();
-                out.append("while (");
-                emitExpression(loop.condition());
-                out.append(") ");
-                emitBlockInline(loop.body());
-                out.append('\n');
-            }
-            case ForStatement loop -> emitForStatement(loop);
+            case BlockStatement block -> emitBlockStatement(block);
+            case VariableDeclarationStatement variable -> emitVariableDeclarationStatement(variable);
+            case ExpressionStatement expression -> emitExpressionStatement(expression);
+            case ReturnStatement returnStatement -> emitReturnStatement(returnStatement);
+            case IfStatement ifStatement -> emitIfStatement(ifStatement);
+            case WhileStatement whileStatement -> emitWhileStatement(whileStatement);
+            case ForStatement forStatement -> emitForStatement(forStatement);
             case ForEachStatement foreach -> emitForEachStatement(foreach);
             case BreakStatement ignored -> emitLine("break;");
             case SkipStatement ignored -> emitLine("continue;");
-            case TerminalStatement terminal -> {
-                emitIndent();
-                out.append("System.out.print(");
-                TypeInfo expressionType = semanticModel.expressionType(terminal.expression()).orElse(null);
-                if (expressionType != null && expressionType.isArray()) {
-                    if (expressionType.dimensions() > 1) {
-                        out.append("java.util.Arrays.deepToString(");
-                        emitExpression(terminal.expression());
-                        out.append(")");
-                    } else {
-                        out.append("java.util.Arrays.toString(");
-                        emitExpression(terminal.expression());
-                        out.append(")");
-                    }
-                } else {
-                    emitExpression(terminal.expression());
-                }
-                out.append(");\n");
-            }
-            case SwitchStatement switchStatement -> {
-                emitIndent();
-                if (switchStatement.caseValues().isEmpty()) {
-                    if (switchStatement.defaultCase() != null) {
-                        emitStatement(switchStatement.defaultCase());
-                    }
-                    break;
-                }
-                TypeInfo targetType = semanticModel.expressionType(switchStatement.target()).orElse(null);
-                String internalVariableName = emitSwitchVariableName(switchStatement.target(), targetType);
-                emitIndent();
-                out.append("if");
-                emitSwitchConditionPart(targetType, internalVariableName, switchStatement.caseValues().get(0));
-                emitBlockInline(switchStatement.caseStatements().get(0));
-                out.append('\n');
-                for (int i = 1; i < switchStatement.caseValues().size(); i++) {
-                    emitIndent();
-                    out.append("else if");
-                    emitSwitchConditionPart(targetType, internalVariableName, switchStatement.caseValues().get(i));
-                    emitBlockInline(switchStatement.caseStatements().get(i));
-                    out.append('\n');
-                }
-                if (switchStatement.defaultCase() != null) {
-                    emitIndent();
-                    out.append("else ");
-                    emitBlockInline(switchStatement.defaultCase());
-                    out.append('\n');
-                }
-                out.append('\n');
-            }
+            case TerminalStatement terminal -> emitTerminalStatement(terminal);
+            case SwitchStatement switchStatement -> emitSwitchStatement(switchStatement);
             case ErrorStatement ignored -> throw new IllegalStateException("Cannot generate Java from ErrorStatement");
         }
+    }
 
+    private void emitBlockStatement(BlockStatement block) {
+        emitLine("{");
+        indent++;
+        for (Statement child : block.statements()) {
+            emitStatement(child);
+        }
+        indent--;
+        emitLine("}");
+    }
+
+    private void emitVariableDeclarationStatement(VariableDeclarationStatement variable) {
+        emitIndent();
+        if (variable.isConstant()) {
+            out.append("final ");
+        }
+        out.append(typeMapper.map(variable.type())).append(' ').append(getDeclarationName(variable, variable.name()));
+        if (variable.initializer() != null) {
+            out.append(" = ");
+            emitExpressionAs(toTypeInfo(variable.type()), variable.initializer());
+        } else if (isSizedArray(variable.type())) {
+            out.append(" = ");
+            emitSizedArrayCreation(variable.type());
+        }
+        out.append(";\n");
+    }
+
+    private void emitExpressionStatement(ExpressionStatement expression) {
+        emitIndent();
+        emitExpression(expression.expression());
+        out.append(";\n");
+    }
+
+    private void emitReturnStatement(ReturnStatement returnStatement) {
+        emitIndent();
+        out.append("return");
+        if (returnStatement.value() != null) {
+            out.append(' ');
+            if (currentFunction != null) {
+                emitExpressionAs(toTypeInfo(currentFunction.returnType()), returnStatement.value());
+            } else {
+                emitExpression(returnStatement.value());
+            }
+        }
+        out.append(";\n");
+    }
+
+    private void emitIfStatement(IfStatement ifStatement) {
+        emitIndent();
+        out.append("if (");
+        emitExpression(ifStatement.condition());
+        out.append(") ");
+        emitBlockInline(ifStatement.thenBranch());
+        if (ifStatement.elseBranch() != null) {
+            out.append(" else ");
+            if (ifStatement.elseBranch() instanceof BlockStatement block) {
+                emitBlockInline(block);
+            } else if (ifStatement.elseBranch() instanceof IfStatement nested) {
+                emitIfInline(nested);
+            }
+        }
+        out.append('\n');
+    }
+
+    private void emitWhileStatement(WhileStatement whileStatement) {
+        emitIndent();
+        out.append("while (");
+        emitExpression(whileStatement.condition());
+        out.append(") ");
+        emitBlockInline(whileStatement.body());
+        out.append('\n');
+    }
+
+    private void emitForStatement(ForStatement forStatement) {
+        emitIndent();
+        out.append("for (");
+        emitForInitPart(forStatement.initializations());
+        if (forStatement.condition() != null) {
+            emitExpression(forStatement.condition());
+        }
+        out.append("; ");
+        int updatesSize = forStatement.updates().size();
+        for (int i = 0; i < updatesSize; i++) {
+            if (i > 0) {
+                out.append(", ");
+            }
+            emitExpression(forStatement.updates().get(i));
+        }
+        out.append(") ");
+        emitBlockInline(forStatement.body());
+        out.append('\n');
+    }
+
+    private void emitForEachStatement(ForEachStatement foreach) {
+        TypeInfo iterableType = semanticModel.expressionType(foreach.iterable()).orElse(null);
+        boolean iterableIsText = iterableType != null && iterableType.equals(IrisSemanticAnalyzer.TEXT_TYPE);
+        VariableDeclarationStatement variable = foreach.variable();
+        String javaVarName = getDeclarationName(variable, variable.name());
+        emitIndent();
+        out.append("for (");
+        if (iterableIsText) {
+            // Text iteration: each element is a single-character String.
+            // We split the String into its individual characters represented as Strings.
+            // "abc".split("", -1) → ["a", "b", "c"] in Java 8+
+            out.append("String ").append(javaVarName).append(" : ");
+            emitExpression(foreach.iterable());
+            out.append(".split(\"\", -1)");
+        } else {
+            // Array iteration: use Java's enhanced for-loop directly.
+            // The element type is the array's element type (e.g. long for integer[]).
+            TypeInfo elementType = (iterableType != null) ? iterableType.elementType() : null;
+            out.append(typeMapper.map(elementType)).append(' ').append(javaVarName).append(" : ");
+            emitExpression(foreach.iterable());
+        }
+        out.append(") ");
+        emitBlockInline(foreach.body());
+        out.append('\n');
+    }
+
+    private void emitTerminalStatement(TerminalStatement terminal) {
+        emitIndent();
+        out.append("System.out.print(");
+        TypeInfo expressionType = semanticModel.expressionType(terminal.expression()).orElse(null);
+        if (expressionType != null && expressionType.isArray()) {
+            if (expressionType.dimensions() > 1) {
+                out.append("java.util.Arrays.deepToString(");
+                emitExpression(terminal.expression());
+                out.append(")");
+            } else {
+                out.append("java.util.Arrays.toString(");
+                emitExpression(terminal.expression());
+                out.append(")");
+            }
+        } else {
+            emitExpression(terminal.expression());
+        }
+        out.append(");\n");
+    }
+
+    private void emitSwitchStatement(SwitchStatement switchStatement) {
+        emitIndent();
+        if (switchStatement.caseValues().isEmpty()) {
+            if (switchStatement.defaultCase() != null) {
+                emitStatement(switchStatement.defaultCase());
+            }
+            return;
+        }
+        TypeInfo targetType = semanticModel.expressionType(switchStatement.target()).orElse(null);
+        String internalVariableName = emitSwitchVariableName(switchStatement.target(), targetType);
+        emitIndent();
+        out.append("if");
+        emitSwitchConditionPart(targetType, internalVariableName, switchStatement.caseValues().get(0));
+        emitBlockInline(switchStatement.caseStatements().get(0));
+        out.append('\n');
+        for (int i = 1; i < switchStatement.caseValues().size(); i++) {
+            emitIndent();
+            out.append("else if");
+            emitSwitchConditionPart(targetType, internalVariableName, switchStatement.caseValues().get(i));
+            emitBlockInline(switchStatement.caseStatements().get(i));
+            out.append('\n');
+        }
+        if (switchStatement.defaultCase() != null) {
+            emitIndent();
+            out.append("else ");
+            emitBlockInline(switchStatement.defaultCase());
+            out.append('\n');
+        }
+        out.append('\n');
     }
 
     private void emitIfInline(IfStatement statement) {
@@ -488,297 +576,322 @@ public final class JavaCodeGenerator {
             case LiteralExpression literal -> emitLiteral(literal.value());
             case IdentifierExpression identifier -> emitResolvedReference(identifier, identifier.name());
             case ImportedIdentifierExpression importedIdentifier -> emitImportedIdentifier(importedIdentifier);
-            case GroupingExpression grouping -> {
-                out.append('(');
-                emitExpression(grouping.expression());
-                out.append(')');
-            }
-            case UnaryExpression unary -> {
-                switch (unary.operator()) {
-                    case POSITIVE -> {
-                        out.append('+');
-                        emitExpression(unary.operand());
-                    }
-                    case NEGATIVE -> {
-                        out.append('-');
-                        emitExpression(unary.operand());
-                    }
-                    case NOT -> {
-                        out.append('!');
-                        emitExpression(unary.operand());
-                    }
-                    case PRE_DECREMENT -> {
-                        out.append("--");
-                        emitExpression(unary.operand());
-                    }
-                    case PRE_INCREMENT -> {
-                        out.append("++");
-                        emitExpression(unary.operand());
-                    }
-                    case POST_DECREMENT -> {
-                        emitExpression(unary.operand());
-                        out.append("--");
-                    }
-                    case POST_INCREMENT -> {
-                        emitExpression(unary.operand());
-                        out.append("++");
-                    }
-                    default -> throw new IllegalStateException("Unsupported unary operator: " + unary.operator());
-                }
-            }
-            case BinaryExpression binary -> {
-                TypeInfo type = semanticModel.expressionType(binary.left()).orElse(null);
-                boolean text = type != null && type.dimensions() == 0 && type.type() == SemanticType.TEXT;
-                if ((binary.operator() == BinaryOperator.EQUAL || binary.operator() == BinaryOperator.NOT_EQUAL)
-                        && text) {
-                    if (binary.operator() == BinaryOperator.NOT_EQUAL) {
-                        out.append('!');
-                    }
-                    out.append("java.util.Objects.equals(");
-                    emitExpression(binary.left());
-                    out.append(", ");
-                    emitExpression(binary.right());
-                    out.append(')');
-                } else {
-                    out.append('(');
-                    emitExpression(binary.left());
-                    out.append(' ').append(mapOperator(binary.operator())).append(' ');
-                    emitExpression(binary.right());
-                    out.append(')');
-                }
-            }
-            case AssignmentExpression assignment -> {
-                if (assignment.target() instanceof IndexExpression indexExpression) {
-                    TypeInfo indexTargetType = semanticModel.expressionType(indexExpression.target()).orElse(null);
-                    if (indexTargetType.equals(IrisSemanticAnalyzer.TEXT_TYPE)) {
-                        emitTextIndexAssignment(assignment);
-                        break;
-                    }
-                }
-                emitExpression(assignment.target());
-                out.append(switch (assignment.operator()) {
-                    case ASSIGN -> " = ";
-                    case ADD_ASSIGN -> " += ";
-                    case SUBTRACT_ASSIGN -> " -= ";
-                    case MULTIPLY_ASSIGN -> " *= ";
-                    case DIVIDE_ASSIGN -> " /= ";
-                    case MODULO_ASSIGN -> " %= ";
-                    case BITWISE_AND_ASSIGN -> " &= ";
-                    case BITWISE_OR_ASSIGN -> " |= ";
-                });
-                TypeInfo targetType = semanticModel.expressionType(assignment.target()).orElse(null);
-                if (targetType != null) {
-                    emitExpressionAs(targetType, assignment.value());
-                } else {
-                    emitExpression(assignment.value());
-                }
-            }
-            case CallExpression call -> {
-                if (call.callee() instanceof IdentifierExpression identifier) {
-                    AstNode declaration = semanticModel.resolvedDeclaration(call).orElse(null);
-                    if (declaration != null) {
-                        emitResolvedDeclaration(declaration, identifier.name());
-                    } else {
-                        emitExpression(call.callee());
-                    }
-                } else if (call.callee() instanceof ImportedIdentifierExpression importedIdentifier) {
-                    emitImportedIdentifier(importedIdentifier);
-                } else {
-                    emitExpression(call.callee());
-                }
-                out.append('(');
-                AstNode declaration = semanticModel.resolvedDeclaration(call).orElse(null);
-                FunctionDeclaration function = (FunctionDeclaration) declaration;
-                for (int i = 0; i < call.arguments().size(); i++) {
-                    if (i > 0) {
-                        out.append(", ");
-                    }
-                    Expression argument = call.arguments().get(i);
-                    if (i < function.parameters().size()) {
-                        emitExpressionAs(toTypeInfo(function.parameters().get(i).type()), argument);
-                    } else {
-                        emitExpression(argument);
-                    }
-                }
-                for (int i = call.arguments().size(); i < function.parameters().size(); i++) {
-                    if (i > 0) {
-                        out.append(", ");
-                    }
-                    ParameterDeclaration parameter = function.parameters().get(i);
-                    emitExpressionAs(toTypeInfo(parameter.type()), parameter.defaultValue());
-                }
-                out.append(')');
-            }
-            case ArrayLiteralExpression array -> {
-                TypeInfo type = semanticModel.expressionType(array).orElse(null);
-                if (type == null) {
-                    throw new IllegalStateException("Array literal missing semantic type");
-                }
-                out.append("new ").append(typeMapper.map(type));
-                out.append('{');
-                for (int i = 0; i < array.elements().size(); i++) {
-                    if (i > 0) {
-                        out.append(", ");
-                    }
-                    emitArrayElementAs(type.elementType(), array.elements().get(i));
-                }
-                out.append('}');
-            }
-            case IndexExpression index -> {
-                TypeInfo targetType = semanticModel.expressionType(index.target()).orElse(null);
-                if (targetType != null && targetType.type() == SemanticType.TEXT && targetType.dimensions() == 0) {
-                    out.append("String.valueOf(");
-                    emitExpression(index.target());
-                    out.append(".charAt((int)(");
-                    emitExpression(index.index());
-                    out.append(")))");
-                } else {
-                    emitExpression(index.target());
-                    out.append("[((int) (");
-                    emitExpression(index.index());
-                    out.append("))]");
-                }
-            }
-            case SizeExpression size -> {
-                TypeNode type = size.targetType();
-                switch (type.name().toLowerCase()) {
-                    case "integer", "decimal", "text" -> out.append("8L");
-                    case "boolean" -> out.append("1L");
-                    default -> throw new IllegalStateException("Unsupported type for size(): " + type.name());
-                }
-            }
-            case LengthExpression length -> {
-                TypeInfo type = semanticModel.expressionType(length.expression()).orElse(null);
-                out.append("((long) (");
-                if (type == null) {
-                    emitExpression(length.expression());
-                    out.append("))");
-                    return;
-                }
-                if (type.equals(IrisSemanticAnalyzer.TEXT_TYPE)) {
-                    emitExpression(length.expression());
-                    out.append(".length()))");
-                    return;
-                }
-                emitExpression(length.expression());
-                out.append(".length))");
-            }
-            case TypeExpression typeExpr -> {
-                TypeInfo targetType = semanticModel.expressionType(typeExpr.expression()).orElse(null);
-                if (targetType == null || targetType.equals(IrisSemanticAnalyzer.ERROR_TYPE)) {
-                    throw new IllegalStateException("Missing or invalid type for type() expression");
-                }
-                String typeString = formatType(targetType);
-                out.append('"').append(typeString).append('"');
-            }
-            case InterpolatedTextExpression interpolated -> {
-                if (interpolated.parts().isEmpty()) {
-                    out.append("\"\"");
-                    break;
-                }
-                out.append("(\"\"");
-                for (Expression part : interpolated.parts()) {
-                    out.append(" + ");
-                    TypeInfo partType = semanticModel.expressionType(part).orElse(null);
-                    if (partType != null && partType.isArray()) {
-                        if (partType.dimensions() > 1) {
-                            out.append("java.util.Arrays.deepToString(");
-                            emitExpression(part);
-                            out.append(")");
-                        } else {
-                            out.append("java.util.Arrays.toString(");
-                            emitExpression(part);
-                            out.append(")");
-                        }
-                    } else {
-                        emitExpression(part);
-                    }
-                }
-                out.append(')');
-            }
-            case TernaryExpression ternary -> {
-                out.append('(');
-                emitExpression(ternary.condition());
-                out.append("? ");
-                emitExpression(ternary.ifTrue());
-                out.append(" : ");
-                emitExpression(ternary.ifFalse());
-                out.append(')');
-            }
-            case SwitchExpression switchExpression -> {
-                TypeInfo returnType = semanticModel.expressionType(switchExpression).orElse(null);
-                TypeInfo targetType = semanticModel.expressionType(switchExpression.target()).orElse(null);
-                out.append("((java.util.function.Supplier<");
-                emitJavaElementTypeAndDimensionsBoxed(returnType);
-                out.append(">) () -> { ");
-                if (switchExpression.caseValues().isEmpty()) {
-                    out.append("return ((");
-                    emitJavaElementTypeAndDimensions(returnType);
-                    out.append(") (");
-                    emitExpression(switchExpression.defaultCase());
-                    out.append(")); }).get()");
-                    if (returnType.equals(IrisSemanticAnalyzer.INTEGER_TYPE)
-                            || returnType.equals(IrisSemanticAnalyzer.DECIMAL_TYPE)) {
-                        out.append('.');
-                        emitJavaNumericBoxedCastToUnboxed(returnType);
-                    }
-                    break;
-                }
-                out.append('\n');
-                indent++;
-                emitIndent();
-                String internalVariableName = emitSwitchVariableName(switchExpression.target(), targetType);
-                emitIndent();
-                out.append("if");
-                emitSwitchConditionPart(targetType, internalVariableName, switchExpression.caseValues().get(0));
-                out.append("return ((");
-                emitJavaElementTypeAndDimensions(returnType);
-                out.append(") (");
-                emitExpression(switchExpression.caseExpressions().get(0));
-                out.append("));\n");
-                for (int i = 1; i < switchExpression.caseValues().size(); i++) {
-                    emitIndent();
-                    out.append("else if");
-                    emitSwitchConditionPart(targetType, internalVariableName, switchExpression.caseValues().get(i));
-                    out.append("return ((");
-                    emitJavaElementTypeAndDimensions(returnType);
-                    out.append(") (");
-                    emitExpression(switchExpression.caseExpressions().get(i));
-                    out.append("));\n");
-                }
-                emitIndent();
-                out.append("else return ((");
-                emitJavaElementTypeAndDimensions(returnType);
-                out.append(") (");
-                emitExpression(switchExpression.defaultCase());
-                out.append("));\n");
-                indent--;
-                emitIndent();
-                out.append("}).get()");
-                if (returnType.equals(IrisSemanticAnalyzer.INTEGER_TYPE)
-                        || returnType.equals(IrisSemanticAnalyzer.DECIMAL_TYPE)) {
-                    out.append('.');
-                    emitJavaNumericBoxedCastToUnboxed(returnType);
-                }
-            }
-            case TypecastExpression typecastExpression -> {
-                TypeInfo castType = toTypeInfo(typecastExpression.type());
-                if (castType.equals(IrisSemanticAnalyzer.TEXT_TYPE)) {
-                    out.append("String.valueOf(");
-                    emitExpression(typecastExpression.castedExpression());
-                    out.append(")");
-                    break;
-                }
-                out.append("((");
-                out.append(typeMapper.map(castType));
-                out.append(") (");
-                emitExpression(typecastExpression.castedExpression());
-                out.append("))");
-            }
+            case GroupingExpression grouping -> emitGroupingExpression(grouping);
+            case UnaryExpression unary -> emitUnaryExpression(unary);
+            case BinaryExpression binary -> emitBinaryExpression(binary);
+            case AssignmentExpression assignment -> emitAssignmentExpression(assignment);
+            case CallExpression call -> emitCallExpression(call);
+            case ArrayLiteralExpression array -> emitArrayLiteralExpression(array);
+            case IndexExpression index -> emitIndexExpression(index);
+            case SizeExpression size -> emitSizeExpression(size);
+            case LengthExpression length -> emitLengthExpression(length);
+            case TypeExpression type -> emitTypeExpression(type);
+            case InterpolatedTextExpression interpolated -> emitInterpolatedTextExpression(interpolated);
+            case TernaryExpression ternary -> emitTernaryExpression(ternary);
+            case SwitchExpression switchExpression -> emitSwitchExpression(switchExpression);
+            case TypecastExpression typecast -> emitTypecastExpression(typecast);
             case ErrorExpression ignored ->
                 throw new IllegalStateException("Cannot generate Java from ErrorExpression");
         }
+    }
 
+    private void emitGroupingExpression(GroupingExpression grouping) {
+        out.append('(');
+        emitExpression(grouping.expression());
+        out.append(')');
+    }
+
+    private void emitUnaryExpression(UnaryExpression unary) {
+        switch (unary.operator()) {
+            case POSITIVE -> {
+                out.append('+');
+                emitExpression(unary.operand());
+            }
+            case NEGATIVE -> {
+                out.append('-');
+                emitExpression(unary.operand());
+            }
+            case NOT -> {
+                out.append('!');
+                emitExpression(unary.operand());
+            }
+            case PRE_DECREMENT -> {
+                out.append("--");
+                emitExpression(unary.operand());
+            }
+            case PRE_INCREMENT -> {
+                out.append("++");
+                emitExpression(unary.operand());
+            }
+            case POST_DECREMENT -> {
+                emitExpression(unary.operand());
+                out.append("--");
+            }
+            case POST_INCREMENT -> {
+                emitExpression(unary.operand());
+                out.append("++");
+            }
+        }
+    }
+
+    private void emitBinaryExpression(BinaryExpression binary) {
+        TypeInfo type = semanticModel.expressionType(binary.left()).orElse(null);
+        boolean text = type != null && type.dimensions() == 0 && type.type() == SemanticType.TEXT;
+        if ((binary.operator() == BinaryOperator.EQUAL || binary.operator() == BinaryOperator.NOT_EQUAL) && text) {
+            if (binary.operator() == BinaryOperator.NOT_EQUAL) {
+                out.append('!');
+            }
+            out.append("java.util.Objects.equals(");
+            emitExpression(binary.left());
+            out.append(", ");
+            emitExpression(binary.right());
+            out.append(')');
+        } else {
+            out.append('(');
+            emitExpression(binary.left());
+            out.append(' ').append(mapOperator(binary.operator())).append(' ');
+            emitExpression(binary.right());
+            out.append(')');
+        }
+    }
+
+    private void emitAssignmentExpression(AssignmentExpression assignment) {
+        if (assignment.target() instanceof IndexExpression indexExpression) {
+            TypeInfo indexTargetType = semanticModel.expressionType(indexExpression.target()).orElse(null);
+            if (indexTargetType.equals(IrisSemanticAnalyzer.TEXT_TYPE)) {
+                emitTextIndexAssignment(assignment);
+                return;
+            }
+        }
+        emitExpression(assignment.target());
+        out.append(switch (assignment.operator()) {
+            case ASSIGN -> " = ";
+            case ADD_ASSIGN -> " += ";
+            case SUBTRACT_ASSIGN -> " -= ";
+            case MULTIPLY_ASSIGN -> " *= ";
+            case DIVIDE_ASSIGN -> " /= ";
+            case MODULO_ASSIGN -> " %= ";
+            case BITWISE_AND_ASSIGN -> " &= ";
+            case BITWISE_OR_ASSIGN -> " |= ";
+        });
+        TypeInfo targetType = semanticModel.expressionType(assignment.target()).orElse(null);
+        if (targetType != null) {
+            emitExpressionAs(targetType, assignment.value());
+        } else {
+            emitExpression(assignment.value());
+        }
+    }
+
+    private void emitCallExpression(CallExpression call) {
+        if (call.callee() instanceof IdentifierExpression identifier) {
+            AstNode declaration = semanticModel.resolvedDeclaration(call).orElse(null);
+            if (declaration != null) {
+                emitResolvedDeclaration(declaration, identifier.name());
+            } else {
+                emitExpression(call.callee());
+            }
+        } else if (call.callee() instanceof ImportedIdentifierExpression importedIdentifier) {
+            emitImportedIdentifier(importedIdentifier);
+        } else {
+            emitExpression(call.callee());
+        }
+        out.append('(');
+        AstNode declaration = semanticModel.resolvedDeclaration(call).orElse(null);
+        FunctionDeclaration function = (FunctionDeclaration) declaration;
+        for (int i = 0; i < call.arguments().size(); i++) {
+            if (i > 0) {
+                out.append(", ");
+            }
+            Expression argument = call.arguments().get(i);
+            if (i < function.parameters().size()) {
+                emitExpressionAs(toTypeInfo(function.parameters().get(i).type()), argument);
+            } else {
+                emitExpression(argument);
+            }
+        }
+        for (int i = call.arguments().size(); i < function.parameters().size(); i++) {
+            if (i > 0) {
+                out.append(", ");
+            }
+            ParameterDeclaration parameter = function.parameters().get(i);
+            emitExpressionAs(toTypeInfo(parameter.type()), parameter.defaultValue());
+        }
+        out.append(')');
+    }
+
+    private void emitArrayLiteralExpression(ArrayLiteralExpression array) {
+        TypeInfo type = semanticModel.expressionType(array).orElse(null);
+        if (type == null) {
+            throw new IllegalStateException("Array literal missing semantic type");
+        }
+        out.append("new ").append(typeMapper.map(type));
+        out.append('{');
+        for (int i = 0; i < array.elements().size(); i++) {
+            if (i > 0) {
+                out.append(", ");
+            }
+            emitArrayElementAs(type.elementType(), array.elements().get(i));
+        }
+        out.append('}');
+    }
+
+    private void emitIndexExpression(IndexExpression index) {
+        TypeInfo targetType = semanticModel.expressionType(index.target()).orElse(null);
+        if (targetType != null && targetType.type() == SemanticType.TEXT && targetType.dimensions() == 0) {
+            out.append("String.valueOf(");
+            emitExpression(index.target());
+            out.append(".charAt((int)(");
+            emitExpression(index.index());
+            out.append(")))");
+        } else {
+            emitExpression(index.target());
+            out.append("[((int) (");
+            emitExpression(index.index());
+            out.append("))]");
+        }
+    }
+
+    private void emitSizeExpression(SizeExpression size) {
+        TypeNode type = size.targetType();
+        switch (type.name().toLowerCase()) {
+            case "integer", "decimal", "text" -> out.append("8L");
+            case "boolean" -> out.append("1L");
+            default -> throw new IllegalStateException("Unsupported type for size(): " + type.name());
+        }
+    }
+
+    private void emitLengthExpression(LengthExpression length) {
+        TypeInfo type = semanticModel.expressionType(length.expression()).orElse(null);
+        out.append("((long) (");
+        if (type == null) {
+            emitExpression(length.expression());
+            out.append("))");
+            return;
+        }
+        if (type.equals(IrisSemanticAnalyzer.TEXT_TYPE)) {
+            emitExpression(length.expression());
+            out.append(".length()))");
+            return;
+        }
+        emitExpression(length.expression());
+        out.append(".length))");
+    }
+
+    private void emitTypeExpression(TypeExpression type) {
+        TypeInfo targetType = semanticModel.expressionType(type.expression()).orElse(null);
+        if (targetType == null || targetType.equals(IrisSemanticAnalyzer.ERROR_TYPE)) {
+            throw new IllegalStateException("Missing or invalid type for type() expression");
+        }
+        String typeString = formatType(targetType);
+        out.append('"').append(typeString).append('"');
+    }
+
+    private void emitInterpolatedTextExpression(InterpolatedTextExpression interpolated) {
+        if (interpolated.parts().isEmpty()) {
+            out.append("\"\"");
+            return;
+        }
+        out.append("(\"\"");
+        for (Expression part : interpolated.parts()) {
+            out.append(" + ");
+            TypeInfo partType = semanticModel.expressionType(part).orElse(null);
+            if (partType != null && partType.isArray()) {
+                if (partType.dimensions() > 1) {
+                    out.append("java.util.Arrays.deepToString(");
+                    emitExpression(part);
+                    out.append(")");
+                } else {
+                    out.append("java.util.Arrays.toString(");
+                    emitExpression(part);
+                    out.append(")");
+                }
+            } else {
+                emitExpression(part);
+            }
+        }
+        out.append(')');
+    }
+
+    private void emitTernaryExpression(TernaryExpression ternary) {
+        out.append('(');
+        emitExpression(ternary.condition());
+        out.append("? ");
+        emitExpression(ternary.ifTrue());
+        out.append(" : ");
+        emitExpression(ternary.ifFalse());
+        out.append(')');
+    }
+
+    private void emitSwitchExpression(SwitchExpression switchExpression) {
+        TypeInfo returnType = semanticModel.expressionType(switchExpression).orElse(null);
+        TypeInfo targetType = semanticModel.expressionType(switchExpression.target()).orElse(null);
+        out.append("((java.util.function.Supplier<");
+        emitJavaElementTypeAndDimensionsBoxed(returnType);
+        out.append(">) () -> { ");
+        if (switchExpression.caseValues().isEmpty()) {
+            out.append("return ((");
+            emitJavaElementTypeAndDimensions(returnType);
+            out.append(") (");
+            emitExpression(switchExpression.defaultCase());
+            out.append(")); }).get()");
+            if (returnType.equals(IrisSemanticAnalyzer.INTEGER_TYPE)
+                    || returnType.equals(IrisSemanticAnalyzer.DECIMAL_TYPE)) {
+                out.append('.');
+                emitJavaNumericBoxedCastToUnboxed(returnType);
+            }
+            return;
+        }
+        out.append('\n');
+        indent++;
+        emitIndent();
+        String internalVariableName = emitSwitchVariableName(switchExpression.target(), targetType);
+        emitIndent();
+        out.append("if");
+        emitSwitchConditionPart(targetType, internalVariableName, switchExpression.caseValues().get(0));
+        out.append("return ((");
+        emitJavaElementTypeAndDimensions(returnType);
+        out.append(") (");
+        emitExpression(switchExpression.caseExpressions().get(0));
+        out.append("));\n");
+        for (int i = 1; i < switchExpression.caseValues().size(); i++) {
+            emitIndent();
+            out.append("else if");
+            emitSwitchConditionPart(targetType, internalVariableName, switchExpression.caseValues().get(i));
+            out.append("return ((");
+            emitJavaElementTypeAndDimensions(returnType);
+            out.append(") (");
+            emitExpression(switchExpression.caseExpressions().get(i));
+            out.append("));\n");
+        }
+        emitIndent();
+        out.append("else return ((");
+        emitJavaElementTypeAndDimensions(returnType);
+        out.append(") (");
+        emitExpression(switchExpression.defaultCase());
+        out.append("));\n");
+        indent--;
+        emitIndent();
+        out.append("}).get()");
+        if (returnType.equals(IrisSemanticAnalyzer.INTEGER_TYPE)
+                || returnType.equals(IrisSemanticAnalyzer.DECIMAL_TYPE)) {
+            out.append('.');
+            emitJavaNumericBoxedCastToUnboxed(returnType);
+        }
+    }
+
+    private void emitTypecastExpression(TypecastExpression typecast) {
+        TypeInfo castType = toTypeInfo(typecast.type());
+        if (castType.equals(IrisSemanticAnalyzer.TEXT_TYPE)) {
+            out.append("String.valueOf(");
+            emitExpression(typecast.castedExpression());
+            out.append(")");
+            return;
+        }
+        out.append("((");
+        out.append(typeMapper.map(castType));
+        out.append(") (");
+        emitExpression(typecast.castedExpression());
+        out.append("))");
     }
 
     private void emitExpressionAs(TypeInfo targetType, Expression expression) {
@@ -809,52 +922,6 @@ public final class JavaCodeGenerator {
         out.append(className);
         out.append('.');
         out.append(nameMangler.mangle(importedIdentifier.identifierExpression().name()));
-    }
-
-    private void emitForStatement(ForStatement loop) {
-        emitIndent();
-        out.append("for (");
-        emitForInitPart(loop.initializations());
-        if (loop.condition() != null) {
-            emitExpression(loop.condition());
-        }
-        out.append("; ");
-        int updatesSize = loop.updates().size();
-        for (int i = 0; i < updatesSize; i++) {
-            if (i > 0) {
-                out.append(", ");
-            }
-            emitExpression(loop.updates().get(i));
-        }
-        out.append(") ");
-        emitBlockInline(loop.body());
-        out.append('\n');
-    }
-
-    private void emitForEachStatement(ForEachStatement foreach) {
-        TypeInfo iterableType = semanticModel.expressionType(foreach.iterable()).orElse(null);
-        boolean iterableIsText = iterableType != null && iterableType.equals(IrisSemanticAnalyzer.TEXT_TYPE);
-        VariableDeclarationStatement variable = foreach.variable();
-        String javaVarName = getDeclarationName(variable, variable.name());
-        emitIndent();
-        out.append("for (");
-        if (iterableIsText) {
-            // Text iteration: each element is a single-character String.
-            // We split the String into its individual characters represented as Strings.
-            // "abc".split("", -1) → ["a", "b", "c"] in Java 8+
-            out.append("String ").append(javaVarName).append(" : ");
-            emitExpression(foreach.iterable());
-            out.append(".split(\"\", -1)");
-        } else {
-            // Array iteration: use Java's enhanced for-loop directly.
-            // The element type is the array's element type (e.g. long for integer[]).
-            TypeInfo elementType = (iterableType != null) ? iterableType.elementType() : null;
-            out.append(typeMapper.map(elementType)).append(' ').append(javaVarName).append(" : ");
-            emitExpression(foreach.iterable());
-        }
-        out.append(") ");
-        emitBlockInline(foreach.body());
-        out.append('\n');
     }
 
     private void emitForInitPart(List<Statement> initStatements) {
@@ -967,9 +1034,7 @@ public final class JavaCodeGenerator {
             out = previousOut;
         }
         if (dimensions == 1) {
-            out.append("java.util.Arrays.stream(")
-                    .append(sourceExpression)
-                    .append(").asDoubleStream().toArray()");
+            out.append("java.util.Arrays.stream(").append(sourceExpression).append(").asDoubleStream().toArray()");
             return;
         }
         // Build the conversion from the innermost array outward.
@@ -1055,8 +1120,8 @@ public final class JavaCodeGenerator {
             return;
         }
         scopes.push();
-        for (Statement stmt : block.statements()) {
-            scanStatement(stmt, scopes);
+        for (Statement statement : block.statements()) {
+            scanStatement(statement, scopes);
         }
         scopes.pop();
     }

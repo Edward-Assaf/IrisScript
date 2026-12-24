@@ -1,4 +1,4 @@
-# IrisScript Language (v.1.4.3)
+# IrisScript Language (v.1.4.4)
 
 IrisScript is a statically typed, structured programming language designed for clarity, safety, and seamless execution on the Java Virtual Machine. IrisScript compiles into Java source code, which is then compiled and executed using an installed Java Development Kit (JDK).
 
@@ -1054,6 +1054,7 @@ The compiler features categorized error reporting.
 | E3002 | Error | Invalid program entry point. |
 | E3003 | Error | Program execution was interrupted. |
 | E3004 | Error | JDK discovery, Java compilation, or Java execution failed. |
+| E3005 | Error | Failed to generate Java source code to disk due to illegal top-level statements in script mode. |
 
 ---
 
