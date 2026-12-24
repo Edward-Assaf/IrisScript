@@ -113,7 +113,12 @@ public final class IrisSemanticAnalyzer {
             if (!(declaration instanceof ImportDeclaration importDeclaration)) {
                 continue;
             }
-            String importedModuleName = workingDirectory.resolve(importDeclaration.moduleName()).toString();
+            String importedModuleName;
+            if (importDeclaration.moduleName().startsWith("std:")) {
+                importedModuleName = importDeclaration.moduleName();
+            } else {
+                importedModuleName = workingDirectory.resolve(importDeclaration.moduleName()).toString();
+            }
             if (importedModuleName.equals(unit.sourceFileName())) {
                 reportError("E2047", "A file cannot import itself", importDeclaration.span());
                 continue;
@@ -573,8 +578,13 @@ public final class IrisSemanticAnalyzer {
                 return ERROR_TYPE;
             }
             ImportDeclaration importDeclaration = (ImportDeclaration) module.get().declaration();
-            String moduleName = importDeclaration.moduleName();
-            usedScope = unitNamesToScopesMapper.get(workingDirectory.resolve(moduleName).toString());
+            String importedModuleName;
+            if (importDeclaration.moduleName().startsWith("std:")) {
+                importedModuleName = importDeclaration.moduleName();
+            } else {
+                importedModuleName = workingDirectory.resolve(importDeclaration.moduleName()).toString();
+            }
+            usedScope = unitNamesToScopesMapper.get(importedModuleName);
             identifier = (IdentifierExpression) importedIdentifier.identifierExpression();
             imported = true;
             semanticModel.bindResolution(importedIdentifier, module.get().declaration());
@@ -701,8 +711,13 @@ public final class IrisSemanticAnalyzer {
             return ERROR_TYPE;
         }
         ImportDeclaration importDeclaration = (ImportDeclaration) module.get().declaration();
-        String moduleName = importDeclaration.moduleName();
-        Scope importedScope = unitNamesToScopesMapper.get(workingDirectory.resolve(moduleName).toString());
+        String importedModuleName;
+        if (importDeclaration.moduleName().startsWith("std:")) {
+            importedModuleName = importDeclaration.moduleName();
+        } else {
+            importedModuleName = workingDirectory.resolve(importDeclaration.moduleName()).toString();
+        }
+        Scope importedScope = unitNamesToScopesMapper.get(importedModuleName);
         semanticModel.bindResolution(importedIdentifier, module.get().declaration());
         return analyzeIdentifierExpression(importedIdentifier.identifierExpression(), importedScope, true);
     }

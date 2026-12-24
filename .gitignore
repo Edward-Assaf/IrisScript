@@ -10,6 +10,7 @@
 # 4. Explicitly allow and track core project configuration and documentation
 !./pom.xml
 !./README.md
+!LIBRARIES.md
 
 # 5. Explicitly allow the convenient iris runner scripts (for Windows/Linux/Mac)
 !./iris

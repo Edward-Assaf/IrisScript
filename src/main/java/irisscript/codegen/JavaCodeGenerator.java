@@ -926,7 +926,12 @@ public final class JavaCodeGenerator {
             return;
         }
         ImportDeclaration importDeclaration = (ImportDeclaration) declaration;
-        String resolvedModuleName = workingDirectory.resolve(importDeclaration.moduleName()).toString();
+        String resolvedModuleName;
+        if (importDeclaration.moduleName().startsWith("std:")) {
+            resolvedModuleName = importDeclaration.moduleName();
+        } else {
+            resolvedModuleName = workingDirectory.resolve(importDeclaration.moduleName()).toString();
+        }
         String className = unitNamesToClassNamesMapper.get(resolvedModuleName);
         out.append(className);
         out.append('.');

@@ -840,7 +840,7 @@ IrisScript uses lexical block scoping. Variables declared inside a block (`{ ...
 
 ### Modules & Importing
 
-A typical IrisScript project consists of multiple .iris files, called *modules*, living in the same directory/folder. Each file, or module, consists of independent declarations. Any declaration within a module is private to that module, unless:
+A typical IrisScript project consists of multiple `.iris` files, called *modules*. Each file, or module, consists of independent declarations. Any declaration within a module is private to that module, unless:
 
 1. The declaration is global, declared using the `global` keyword. A global declaration is directly accessible by any other module within the same project by reference, and is subject to *variable shadowing*.
 2. The module is imported by another module using the `import` keyword. An imported module's declarations become visible within the module in which it was imported only, and the declarations are only accessible via an *imported-identifier expression*, avoiding naming conflicts and unwanted variable shadowing.
@@ -853,7 +853,7 @@ The syntax for import declarations is as follows:
 import "modulename.iris" as module_name;
 ```
 
-- `"modulename.iris"` is a text literal that represents the module file's name, including the '.iris' extension. Writing a nonexistent module file's name raises error E2048.
+- `"modulename.iris"` is a text literal that represents the module file's name, including the `.iris` extension. This works for files in the root directory of the project. For any files in other directories or subdirectories, a relative or absolute path may be required. Writing a nonexistent module file's name or path raises error E2048.
 - `module_name` is an identifier that can be used to reference the imported module. This identifier is registered as a symbol and cannot be reused to declare functions or variables within the same file.
 
 **Note:** Import declarations are always analyzed before top-level declarations. A result of this decision is that even if an import declaration was declared at the end of the file, it will be analyzed, and its symbol registered, before any function or variable declarations within the file.
@@ -911,6 +911,18 @@ Much like `global`, a `noexport` declaration must be a top-level declaration, an
 **Note:** A function declaration declared with `noexport` only hides that specific override of the function. When a call expression is evaluated to pick the best-matching function declaration among the overloads, the specific overloads marked as `noexport` are excluded from the evaluation, and a secondary best-match might be picked, if it exists.
 
 If no match is found among the remaining function declarations in the evaluation, but a match *did exist* among the excluded `noexport` function declarations, the compiler will report that no matching overload is found, and **not** that a matching overload was found but is inaccessible due to `noexport`. This behavior is intentional and documented to avoid confusion.
+
+#### Standard Libraries
+
+Standard libraries are built-in IrisScript module files that can be imported by any IrisScript file anywhere. These standard libraries provide various essential functionalities that are free to access within any IrisScript project.
+
+To import a standard library, the import declaration must be of the form:
+
+```
+import "std:library_name.iris" as lib;
+```
+
+The `std:` prefix is necessary for the compiler to distinguish the module as a standard library and try to load it from the compiler's resources. A list of standard libraries, their names & functionalities, is available in the [documentation for standard libraries](LIBRARIES.md).
 
 ---
 
