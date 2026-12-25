@@ -217,7 +217,7 @@ The following reserved words cannot be used as identifiers:
     if         integer    length     otherwise  return
     size       skip       switch     terminal   text
     true       type       typecast   variable   void
-    when       while      foreach    imported   as
+    when       while      foreach    import     as
 
 #### Comments
 
@@ -860,7 +860,7 @@ import "modulename.iris" as module_name;
 
 #### Imported-Identifier Expressions
 
-An *import-identifier expression* is the kind of expression that can be used to access declarations within an **imported** module. Attempting to use this expression for nonexistent modules or modules that are not imported will raise error E2050. The syntax is as follows:
+An *imported-identifier expression* is the kind of expression that can be used to access declarations within an **imported** module. Attempting to use this expression for nonexistent modules or modules that are not imported will raise error E2050. The syntax is as follows:
 
 ```
 module_name -> identifier

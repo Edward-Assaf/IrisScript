@@ -1,6 +1,5 @@
 package irisscript.semantic;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -20,6 +19,7 @@ import irisscript.ast.declarations.ParameterDeclaration;
 import irisscript.ast.expressions.*;
 import irisscript.ast.statements.*;
 import irisscript.ast.types.TypeNode;
+import irisscript.build.DependenciesResolver;
 import irisscript.diagnostics.DiagnosticCode;
 import irisscript.diagnostics.DiagnosticLabel;
 import irisscript.diagnostics.DiagnosticSeverity;
@@ -59,8 +59,6 @@ public final class IrisSemanticAnalyzer {
     public static final TypeInfo BOOLEAN_TYPE = new TypeInfo(SemanticType.BOOLEAN, 0);
 
     public static final TypeInfo VOID_TYPE = new TypeInfo(SemanticType.VOID, 0);
-
-    private static final Path workingDirectory = Path.of(System.getProperty("user.dir"));
 
     public IrisSemanticAnalyzer(DiagnosticsCollector diagnosticsCollector) {
         this.diagnosticsCollector = Objects.requireNonNull(diagnosticsCollector,
@@ -113,12 +111,7 @@ public final class IrisSemanticAnalyzer {
             if (!(declaration instanceof ImportDeclaration importDeclaration)) {
                 continue;
             }
-            String importedModuleName;
-            if (importDeclaration.moduleName().startsWith("std:")) {
-                importedModuleName = importDeclaration.moduleName();
-            } else {
-                importedModuleName = workingDirectory.resolve(importDeclaration.moduleName()).toString();
-            }
+            String importedModuleName = DependenciesResolver.resolveModuleName(importDeclaration);
             if (importedModuleName.equals(unit.sourceFileName())) {
                 reportError("E2047", "A file cannot import itself", importDeclaration.span());
                 continue;
@@ -578,12 +571,7 @@ public final class IrisSemanticAnalyzer {
                 return ERROR_TYPE;
             }
             ImportDeclaration importDeclaration = (ImportDeclaration) module.get().declaration();
-            String importedModuleName;
-            if (importDeclaration.moduleName().startsWith("std:")) {
-                importedModuleName = importDeclaration.moduleName();
-            } else {
-                importedModuleName = workingDirectory.resolve(importDeclaration.moduleName()).toString();
-            }
+            String importedModuleName = DependenciesResolver.resolveModuleName(importDeclaration);
             usedScope = unitNamesToScopesMapper.get(importedModuleName);
             identifier = (IdentifierExpression) importedIdentifier.identifierExpression();
             imported = true;
@@ -711,12 +699,7 @@ public final class IrisSemanticAnalyzer {
             return ERROR_TYPE;
         }
         ImportDeclaration importDeclaration = (ImportDeclaration) module.get().declaration();
-        String importedModuleName;
-        if (importDeclaration.moduleName().startsWith("std:")) {
-            importedModuleName = importDeclaration.moduleName();
-        } else {
-            importedModuleName = workingDirectory.resolve(importDeclaration.moduleName()).toString();
-        }
+        String importedModuleName = DependenciesResolver.resolveModuleName(importDeclaration);
         Scope importedScope = unitNamesToScopesMapper.get(importedModuleName);
         semanticModel.bindResolution(importedIdentifier, module.get().declaration());
         return analyzeIdentifierExpression(importedIdentifier.identifierExpression(), importedScope, true);

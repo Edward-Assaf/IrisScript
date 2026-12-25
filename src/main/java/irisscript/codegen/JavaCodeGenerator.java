@@ -21,6 +21,7 @@ import irisscript.ast.declarations.ParameterDeclaration;
 import irisscript.ast.expressions.*;
 import irisscript.ast.statements.*;
 import irisscript.ast.types.TypeNode;
+import irisscript.build.DependenciesResolver;
 import irisscript.semantic.IrisSemanticAnalyzer;
 import irisscript.semantic.SemanticModel;
 import irisscript.semantic.SemanticType;
@@ -51,8 +52,6 @@ public final class JavaCodeGenerator {
     private FunctionDeclaration currentFunction;
 
     private static final String GLOBAL_CLASS = "IrisGlobals";
-
-    private static final Path workingDirectory = Path.of(System.getProperty("user.dir"));
 
     private int internalSwitchVariableID = 0;
 
@@ -926,12 +925,7 @@ public final class JavaCodeGenerator {
             return;
         }
         ImportDeclaration importDeclaration = (ImportDeclaration) declaration;
-        String resolvedModuleName;
-        if (importDeclaration.moduleName().startsWith("std:")) {
-            resolvedModuleName = importDeclaration.moduleName();
-        } else {
-            resolvedModuleName = workingDirectory.resolve(importDeclaration.moduleName()).toString();
-        }
+        String resolvedModuleName = DependenciesResolver.resolveModuleName(importDeclaration);
         String className = unitNamesToClassNamesMapper.get(resolvedModuleName);
         out.append(className);
         out.append('.');
