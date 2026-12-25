@@ -128,10 +128,12 @@ public final class ANSIFormatter implements DiagnosticsFormatter {
         }
         int offset = Math.min(span.startOffset(), sourceFile.getContentsLength());
         StringBuilder output = new StringBuilder();
-        output.append(Paths.get(sourceFile.getName()))
-                .append(':')
-                .append(sourceFile.getLineNumber(offset))
-                .append(':')
+        if (sourceFile.getName().startsWith("std:")) {
+            output.append(sourceFile.getName());
+        } else {
+            output.append(Paths.get(sourceFile.getName()));
+        }
+        output.append(':').append(sourceFile.getLineNumber(offset)).append(':')
                 .append(sourceFile.getColumnNumber(offset));
         return output.toString();
     }

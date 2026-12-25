@@ -425,6 +425,7 @@ public final class IrisLexer {
             Map.entry("foreach", TokenType.KEYWORD_FOREACH),
             Map.entry("import", TokenType.KEYWORD_IMPORT),
             Map.entry("as", TokenType.KEYWORD_AS),
-            Map.entry("noexport", TokenType.KEYWORD_NOEXPORT));
+            Map.entry("noexport", TokenType.KEYWORD_NOEXPORT),
+            Map.entry("native", TokenType.KEYWORD_NATIVE));
 
 }

@@ -199,6 +199,9 @@ public final class IrisParser {
         if (tokens.match(TokenType.KEYWORD_TERMINAL)) {
             return List.of(parseTerminalStatement(tokens.previous()));
         }
+        if (tokens.match(TokenType.KEYWORD_NATIVE)) {
+            return List.of(parseNativeStatement(tokens.previous()));
+        }
         if (tokens.check(TokenType.DELIMITER_LBRACE)) {
             return List.of(parseBlockStatement());
         }
@@ -403,6 +406,13 @@ public final class IrisParser {
         Token semiColon = consume(TokenType.DELIMITER_SEMICOLON, "E1005", "Expected ';' after expression");
         SourceSpan span = spanFrom(terminalToken, semiColon);
         return new TerminalStatement(expression, span);
+    }
+
+    private NativeStatement parseNativeStatement(Token nativeToken) {
+        Expression expression = parseExpression();
+        Token semiColon = consume(TokenType.DELIMITER_SEMICOLON, "E1005", "Expected ';' after expression");
+        SourceSpan span = spanFrom(nativeToken, semiColon);
+        return new NativeStatement(expression, span);
     }
 
     private BlockStatement parseBlockStatement() {

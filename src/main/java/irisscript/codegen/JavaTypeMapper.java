@@ -38,6 +38,30 @@ final class JavaTypeMapper {
         };
     }
 
+    public String mapIris(TypeInfo type) {
+        if (type == null) {
+            throw new IllegalArgumentException("Unsupported null type");
+        }
+        if (!type.isArray()) {
+            return mapElementTypeIris(type.type());
+        }
+        return mapElementTypeIris(type.type()) + "[]".repeat(type.dimensions());
+    }
+
+    public String mapElementTypeIris(SemanticType type) {
+        if (type == null) {
+            return "Object";
+        }
+        return switch (type) {
+            case INTEGER -> "integer";
+            case DECIMAL -> "decimal";
+            case TEXT -> "text";
+            case BOOLEAN -> "boolean";
+            case VOID -> "void";
+            default -> throw new IllegalArgumentException("Unsupported IrisScript type: " + type.name());
+        };
+    }
+
     public String mapElementType(String name) {
         if (name == null) {
             return "Object";

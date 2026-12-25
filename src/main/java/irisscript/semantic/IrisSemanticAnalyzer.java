@@ -227,6 +227,7 @@ public final class IrisSemanticAnalyzer {
             case ForStatement forStatement -> analyzeForStatement(forStatement, scope, unitScope);
             case ForEachStatement foreachStatement -> analyzeForeachStatement(foreachStatement, scope, unitScope);
             case TerminalStatement terminalStatement -> analyzeTerminalStatement(terminalStatement, scope);
+            case NativeStatement nativeStatement -> analyzeNativeStatement(nativeStatement, scope, unitScope);
             case SwitchStatement switchStatement -> analyzeSwitchStatement(switchStatement, scope, unitScope);
             case ErrorStatement errorStatement -> analyzeErrorStatement(errorStatement);
         }
@@ -386,6 +387,25 @@ public final class IrisSemanticAnalyzer {
         }
     }
 
+    private void analyzeNativeStatement(NativeStatement nativeStatement, Scope scope, Scope unitScope) {
+        if (!nativeKeywordIsUsbale(unitScope)) {
+            reportError("E2053", "Safety lock: keyword 'native' is restricted in this scope", nativeStatement.span());
+        }
+        if (nativeStatement.expression() instanceof LiteralExpression literal) {
+            TypeInfo literalType = analyzeLiteralExpression(literal);
+            if (!literalType.equals(TEXT_TYPE)) {
+                reportError("E2054", "'native' statement does not accept non-text literals", literal.span());
+            }
+            return;
+        }
+        if (nativeStatement.expression() instanceof InterpolatedTextExpression interpolated) {
+            analyzeInterpolatedTextExpression(interpolated, scope);
+            return;
+        }
+        reportError("E2055", "'native' statement accepts text literals or interpolated text expressions only",
+                nativeStatement.expression().span());
+    }
+
     private void analyzeSwitchStatement(SwitchStatement switchStatement, Scope scope, Scope unitScope) {
         analyzeSwitchTargetAndUniqueness(switchStatement.target(), switchStatement.caseValues(), scope);
         for (BlockStatement caseBody : switchStatement.caseStatements()) {
@@ -400,6 +420,7 @@ public final class IrisSemanticAnalyzer {
         // Do nothing, parser already handles this
     }
 
+    @SuppressWarnings("unused")
     private boolean returnsOnEveryPath(Statement statement) {
         return switch (statement) {
             case ReturnStatement returnStatement -> returnStatement.value() != null;
@@ -410,6 +431,7 @@ public final class IrisSemanticAnalyzer {
             case SwitchStatement switchStatement -> switchStatement.defaultCase() != null
                     && switchStatement.caseStatements().stream().allMatch(this::returnsOnEveryPath)
                     && returnsOnEveryPath(switchStatement.defaultCase());
+            case NativeStatement nativeStatement -> true;
             default -> false;
         };
     }
@@ -951,6 +973,15 @@ public final class IrisSemanticAnalyzer {
     // ==========================================
     // Helpers
     // ==========================================
+
+    private boolean nativeKeywordIsUsbale(Scope unitScope) {
+        for (CompilationUnit unit : unitScopes.keySet()) {
+            if ((unitScopes.get(unit) == unitScope) && (unit.sourceFileName().startsWith("std:"))) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private boolean callCandidateIsNoExport(Symbol candidate) {
         FunctionDeclaration declaration = (FunctionDeclaration) candidate.declaration();

@@ -1,0 +1,105 @@
+// Constants
+
+constant PI decimal = 3.14159265358979;
+
+constant E decimal = 2.71828182845904;
+
+// General Arithmetic
+
+function absoluteValue integer (constant x integer) {
+    return ? (x >= 0) -> x : -x;
+}
+
+function absoluteValue decimal (constant x decimal) {
+    return ? (x >= 0) -> x : -x;
+}
+
+function maximum integer (constant x integer, constant y integer) {
+    return ? (x > y) -> x : y;
+}
+
+function minimum integer (constant x integer, constant y integer) {
+    return ? (x < y) -> x : y;
+}
+
+function maximum decimal (constant x decimal, constant y decimal) {
+    return ? (x > y) -> x : y;
+}
+
+function minimum decimal (constant x decimal, constant y decimal) {
+    return ? (x < y) -> x : y;
+}
+
+function clamp integer (constant value integer, constant begin integer, constant end integer) {
+    return ? (value < begin) -> begin : (? (value > end) -> end : value);
+}
+
+function clamp decimal (constant value decimal, constant begin decimal, constant end decimal) {
+    return ? (value < begin) -> begin : (? (value > end) -> end : value);
+}
+
+function sign integer (constant x integer) {
+    return ? (x > 0) -> 1 : (? (x < 0) -> -1 : 0);
+}
+
+function sign integer (constant x decimal) {
+    return ? (x > 0) -> 1 : (? (x < 0) -> -1 : 0);
+}
+
+function gcd integer (variable x integer, variable y integer) {
+    x = absoluteValue(x);
+    y = absoluteValue(y);
+    variable max integer = maximum(x, y);
+    variable min integer = minimum(x, y);
+    while (min != 0) {
+        variable r integer = max % min;
+        max = min;
+        min = r;
+    }
+    return max;
+}
+
+function lcm integer (constant x integer, constant y integer) {
+    if ((x == 0) || (y == 0)) {
+        return 0;
+    }
+    return absoluteValue(x / gcd(x,y)) * absoluteValue(y);
+}
+
+// Powers and Logarithms
+
+function power decimal (constant base decimal, constant exponent decimal) {
+    native i"return Math.pow(${base}, ${exponent});";
+}
+
+function squareRoot decimal (constant x decimal) {
+    return power(x, 0.5);
+}
+
+function cubeRoot decimal (constant x decimal) {
+    return power(x, 1.0 / 3);
+}
+
+function root decimal (constant base decimal, constant rootDegree decimal) {
+    return power(base, 1.0 / rootDegree);
+}
+
+function eulerExp decimal (constant exponent decimal) {
+    return power(E, exponent);
+}
+
+function ln decimal (constant x decimal) {
+    native i"return Math.log(${x});";
+}
+
+function log2 decimal (constant x decimal) {
+    return ln(x) / ln(2);
+}
+
+function log10 decimal (constant x decimal) {
+    return ln(x) / ln(10);
+}
+
+function logn decimal (constant x decimal, constant n decimal) {
+    return ln(x) / ln (10);
+}

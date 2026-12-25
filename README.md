@@ -1,4 +1,4 @@
-# IrisScript Language (v.1.5)
+# IrisScript Language (v.1.5.1)
 
 IrisScript is a statically typed, structured programming language designed for clarity, safety, and seamless execution on the Java Virtual Machine. IrisScript compiles into Java source code, which is then compiled and executed using an installed Java Development Kit (JDK).
 

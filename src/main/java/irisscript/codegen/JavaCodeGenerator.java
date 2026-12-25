@@ -377,6 +377,7 @@ public final class JavaCodeGenerator {
             case BreakStatement ignored -> emitLine("break;");
             case SkipStatement ignored -> emitLine("continue;");
             case TerminalStatement terminal -> emitTerminalStatement(terminal);
+            case NativeStatement nativeStatement -> emitNativeStatement(nativeStatement);
             case SwitchStatement switchStatement -> emitSwitchStatement(switchStatement);
             case ErrorStatement ignored -> throw new IllegalStateException("Cannot generate Java from ErrorStatement");
         }
@@ -520,6 +521,11 @@ public final class JavaCodeGenerator {
         out.append(");\n");
     }
 
+    private void emitNativeStatement(NativeStatement nativeStatement) {
+        String sourceExpression = getJavaSourceExpressionOf(nativeStatement.expression(), true);
+        emitLine(sourceExpression);
+    }
+
     private void emitSwitchStatement(SwitchStatement switchStatement) {
         emitIndent();
         if (switchStatement.caseValues().isEmpty()) {
@@ -578,9 +584,9 @@ public final class JavaCodeGenerator {
     }
 
     @SuppressWarnings("unused")
-    private void emitExpression(Expression expression) {
+    private void emitExpression(Expression expression, boolean asIs) {
         switch (expression) {
-            case LiteralExpression literal -> emitLiteral(literal.value());
+            case LiteralExpression literal -> emitLiteral(literal.value(), asIs);
             case IdentifierExpression identifier -> emitResolvedReference(identifier, identifier.name());
             case ImportedIdentifierExpression importedIdentifier -> emitImportedIdentifier(importedIdentifier);
             case GroupingExpression grouping -> emitGroupingExpression(grouping);
@@ -593,13 +599,17 @@ public final class JavaCodeGenerator {
             case SizeExpression size -> emitSizeExpression(size);
             case LengthExpression length -> emitLengthExpression(length);
             case TypeExpression type -> emitTypeExpression(type);
-            case InterpolatedTextExpression interpolated -> emitInterpolatedTextExpression(interpolated);
+            case InterpolatedTextExpression interpolated -> emitInterpolatedTextExpression(interpolated, asIs);
             case TernaryExpression ternary -> emitTernaryExpression(ternary);
             case SwitchExpression switchExpression -> emitSwitchExpression(switchExpression);
             case TypecastExpression typecast -> emitTypecastExpression(typecast);
             case ErrorExpression ignored ->
                 throw new IllegalStateException("Cannot generate Java from ErrorExpression");
         }
+    }
+
+    private void emitExpression(Expression expression) {
+        emitExpression(expression, false);
     }
 
     private void emitGroupingExpression(GroupingExpression grouping) {
@@ -793,14 +803,18 @@ public final class JavaCodeGenerator {
         out.append('"').append(typeString).append('"');
     }
 
-    private void emitInterpolatedTextExpression(InterpolatedTextExpression interpolated) {
+    private void emitInterpolatedTextExpression(InterpolatedTextExpression interpolated, boolean asIs) {
         if (interpolated.parts().isEmpty()) {
             out.append("\"\"");
             return;
         }
-        out.append("(\"\"");
+        if (!asIs) {
+            out.append("(\"\"");
+        }
         for (Expression part : interpolated.parts()) {
-            out.append(" + ");
+            if (!asIs) {
+                out.append(" + ");
+            }
             TypeInfo partType = semanticModel.expressionType(part).orElse(null);
             if (partType != null && partType.isArray()) {
                 if (partType.dimensions() > 1) {
@@ -813,10 +827,12 @@ public final class JavaCodeGenerator {
                     out.append(")");
                 }
             } else {
-                emitExpression(part);
+                emitExpression(part, asIs);
             }
         }
-        out.append(')');
+        if (!asIs) {
+            out.append(')');
+        }
     }
 
     private void emitTernaryExpression(TernaryExpression ternary) {
@@ -1032,15 +1048,7 @@ public final class JavaCodeGenerator {
         }
         int dimensions = sourceType.dimensions();
         // Capture the source expression as Java code.
-        String sourceExpression;
-        StringBuilder previousOut = out;
-        try {
-            out = new StringBuilder();
-            emitExpression(expression);
-            sourceExpression = out.toString();
-        } finally {
-            out = previousOut;
-        }
+        String sourceExpression = getJavaSourceExpressionOf(expression);
         if (dimensions == 1) {
             out.append("java.util.Arrays.stream(").append(sourceExpression).append(").asDoubleStream().toArray()");
             return;
@@ -1088,6 +1096,23 @@ public final class JavaCodeGenerator {
         } else {
             out.append(getDeclarationName(declaration, sourceName));
         }
+    }
+
+    private String getJavaSourceExpressionOf(Expression expression, boolean asIs) {
+        String sourceExpression;
+        StringBuilder previousOut = out;
+        try {
+            out = new StringBuilder();
+            emitExpression(expression, asIs);
+            sourceExpression = out.toString();
+        } finally {
+            out = previousOut;
+        }
+        return sourceExpression;
+    }
+
+    private String getJavaSourceExpressionOf(Expression expression) {
+        return getJavaSourceExpressionOf(expression, false);
     }
 
     private String getDeclarationName(AstNode declaration, String fallbackName) {
@@ -1205,13 +1230,17 @@ public final class JavaCodeGenerator {
 
     }
 
-    private void emitLiteral(Object value) {
+    private void emitLiteral(Object value, boolean asIs) {
         if (value == null) {
             out.append("null");
             return;
         }
         if (value instanceof String text) {
-            out.append('"').append(escape(text, false)).append('"');
+            if (asIs) {
+                out.append(escape(text, true));
+            } else {
+                out.append('"').append(escape(text, false)).append('"');
+            }
             return;
         }
         if (value instanceof Character character) {
@@ -1283,7 +1312,7 @@ public final class JavaCodeGenerator {
     }
 
     private String formatType(TypeInfo type) {
-        return typeMapper.map(type);
+        return typeMapper.mapIris(type);
     }
 
     private void emitLine(String line) {
