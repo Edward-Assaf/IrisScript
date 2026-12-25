@@ -58,29 +58,61 @@ import "std:math.iris" as math;
 
 ### General Arithmetic
 
-| Function | Signature | Parameters | Returns |
+| Function | Parameters | Return Type | Description |
 |:---|:---|:---|:---|
-| `absoluteValue` | `absoluteValue(x integer) -> integer`<br>`absoluteValue(x decimal) -> decimal` | `x` — Input number. | Non-negative magnitude `\|x\|`. |
-| `maximum` | `maximum(x integer, y integer) -> integer`<br>`maximum(x decimal, y decimal) -> decimal` | `x`, `y` — Numbers to compare. | The greater of `x` and `y`. |
-| `minimum` | `minimum(x integer, y integer) -> integer`<br>`minimum(x decimal, y decimal) -> decimal` | `x`, `y` — Numbers to compare. | The lesser of `x` and `y`. |
-| `clamp` | `clamp(value integer, begin integer, end integer) -> integer`<br>`clamp(value decimal, begin decimal, end decimal) -> decimal` | `value` — Input number.<br>`begin` — Inclusive lower bound.<br>`end` — Inclusive upper bound. | `value` clamped within `[begin, end]`. |
-| `sign` | `sign(x integer) -> integer`<br>`sign(x decimal) -> integer` | `x` — Input number. | `1` if `x > 0`, `-1` if `x < 0`, `0` if `x == 0`. |
-| `gcd` | `gcd(x integer, y integer) -> integer` | `x`, `y` — Input integers. | Greatest common divisor of `x` and `y` (non-negative). |
-| `lcm` | `lcm(x integer, y integer) -> integer` | `x`, `y` — Input integers. | Least common multiple of `x` and `y`, or `0` if either is `0`. |
+| `absoluteValue` | `x` (integer)<br><br>`x` (decimal) | `integer`<br><br>`decimal` | Returns the non-negative magnitude of `x`. |
+| `maximum` | `x` (integer), `y` (integer)<br><br>`x` (decimal), `y` (decimal) | `integer`<br><br>`decimal` | Returns the greater of `x` and `y`. |
+| `minimum` | `x` (integer), `y` (integer)<br><br>`x` (decimal), `y` (decimal) | `integer`<br><br>`decimal` | Returns the lesser of `x` and `y`. |
+| `clamp` | `value` (integer), `begin` (integer), `end` (integer)<br><br>`value` (decimal), `begin` (decimal), `end` (decimal) | `integer`<br><br>`decimal` | Restricts `value` to lie within the inclusive range from `begin` to `end`. |
+| `sign` | `x` (integer)<br><br>`x` (decimal) | `integer`<br><br>`integer` | Returns `1` if `x` is positive, `-1` if `x` is negative, or `0` if `x` is zero. |
+| `gcd` | `x` (integer), `y` (integer) | `integer` | Computes the non-negative greatest common divisor of `x` and `y`. |
+| `lcm` | `x` (integer), `y` (integer) | `integer` | Computes the least common multiple of `x` and `y`, returning `0` if either input is `0`. |
 
 ### Powers and Logarithms
 
-| Function | Signature | Parameters | Returns |
+| Function | Parameters | Return Type | Description |
 |:---|:---|:---|:---|
-| `power` | `power(base decimal, exponent decimal) -> decimal` | `base` — Base value.<br>`exponent` — Exponent value. | $\text{base}^{\text{exponent}}$ (via `java.lang.Math.pow`). |
-| `squareRoot` | `squareRoot(x decimal) -> decimal` | `x` — Input value. | Square root $x^{0.5}$. |
-| `cubeRoot` | `cubeRoot(x decimal) -> decimal` | `x` — Input value. | Cube root $x^{1/3}$. |
-| `root` | `root(base decimal, rootDegree decimal) -> decimal` | `base` — Radicand.<br>`rootDegree` — Root degree. | $n$-th root $\text{base}^{1 / \text{rootDegree}}$. |
-| `eulerExp` | `eulerExp(exponent decimal) -> decimal` | `exponent` — Exponent value. | $e^{\text{exponent}}$. |
-| `ln` | `ln(x decimal) -> decimal` | `x` — Input value. | Natural logarithm $\ln(x)$ (via `java.lang.Math.log`). |
-| `log2` | `log2(x decimal) -> decimal` | `x` — Input value. | Base-2 logarithm $\log_2(x)$. |
-| `log10` | `log10(x decimal) -> decimal` | `x` — Input value. | Base-10 logarithm $\log_{10}(x)$. |
-| `logn` | `logn(x decimal, n decimal) -> decimal` | `x` — Input value.<br>`n` — Logarithm base. | Base-n logarithm $\log_{n}(x)$. |
+| `power` | `base` (decimal), `exponent` (decimal) | `decimal` | Raises `base` to the power of `exponent`. |
+| `squareRoot` | `x` (decimal) | `decimal` | Returns the square root of `x`. |
+| `cubeRoot` | `x` (decimal) | `decimal` | Returns the cube root of `x`. |
+| `root` | `base` (decimal), `rootDegree` (decimal) | `decimal` | Returns the `rootDegree`-th root of `base`. |
+| `eulerExp` | `exponent` (decimal) | `decimal` | Raises Euler's number (`E`) to the power of `exponent`. |
+| `ln` | `x` (decimal) | `decimal` | Returns the natural logarithm (base `E`) of `x`. |
+| `log2` | `x` (decimal) | `decimal` | Returns the base-2 logarithm of `x`. |
+| `log10` | `x` (decimal) | `decimal` | Returns the base-10 logarithm of `x`. |
+| `logn` | `x` (decimal), `n` (decimal) | `decimal` | Returns the base-`n` logarithm of `x`. |
+
+### Rounding
+
+| Function | Parameters | Return Type | Description |
+|:---|:---|:---|:---|
+| `floor` | `x` (decimal) | `integer` | Returns the largest integer less than or equal to `x`. |
+| `truncate` | `x` (decimal) | `integer` | Truncates the fractional part of `x`, rounding toward zero. |
+| `ceil` | `x` (decimal) | `integer` | Returns the smallest integer greater than or equal to `x`. |
+| `round` | `x` (decimal) | `integer` | Rounds `x` to the nearest integer (halves round up toward positive infinity). |
+| `roundTo` | `x` (decimal), `precision` (integer) | `decimal` | Rounds `x` to the specified number of decimal places (`precision`). |
+
+### Trigonometry
+
+| Function | Parameters | Return Type | Description |
+|:---|:---|:---|:---|
+| `toDegrees` | `radians` (decimal) | `decimal` | Converts an angle measured in radians to degrees. |
+| `toRadians` | `degrees` (decimal) | `decimal` | Converts an angle measured in degrees to radians. |
+| `sinRadians` | `radians` (decimal) | `decimal` | Returns the sine of an angle given in radians. |
+| `cosRadians` | `radians` (decimal) | `decimal` | Returns the cosine of an angle given in radians. |
+| `tanRadians` | `radians` (decimal) | `decimal` | Returns the tangent of an angle given in radians. |
+| `sinDegrees` | `degrees` (decimal) | `decimal` | Returns the sine of an angle given in degrees. |
+| `cosDegrees` | `degrees` (decimal) | `decimal` | Returns the cosine of an angle given in degrees. |
+| `tanDegrees` | `degrees` (decimal) | `decimal` | Returns the tangent of an angle given in degrees. |
+| `sinHyperbolic` | `x` (decimal) | `decimal` | Returns the hyperbolic sine of `x`. |
+| `cosHyperbolic` | `x` (decimal) | `decimal` | Returns the hyperbolic cosine of `x`. |
+| `tanHyperbolic` | `x` (decimal) | `decimal` | Returns the hyperbolic tangent of `x`. |
+| `arcsinRadians` | `x` (decimal) | `decimal` | Returns the arc sine of `x` in radians. |
+| `arcsinDegrees` | `x` (decimal) | `decimal` | Returns the arc sine of `x` in degrees. |
+| `arccosRadians` | `x` (decimal) | `decimal` | Returns the arc cosine of `x` in radians. |
+| `arccosDegrees` | `x` (decimal) | `decimal` | Returns the arc cosine of `x` in degrees. |
+| `arctanRadians` | `x` (decimal) | `decimal` | Returns the arc tangent of `x` in radians. |
+| `arctanDegrees` | `x` (decimal) | `decimal` | Returns the arc tangent of `x` in degrees. |
 
 ### Example Usage
 

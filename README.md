@@ -1,4 +1,4 @@
-# IrisScript Language (v1.5.1)
+# IrisScript Language (v1.5.2)
 
 IrisScript is a statically typed, structured programming language designed for clarity, safety, and seamless execution on the Java Virtual Machine. IrisScript compiles into Java source code, which is then compiled and executed using an installed Java Development Kit (JDK).
 
@@ -49,10 +49,10 @@ This repository contains the language specification, compiler pipeline, diagnost
 
 IrisScript is built around four guiding principles:
 
-1. Explicitness and Determinism: Types, mutability, and cross-file visibility are explicitly declared. Re-declaring variables in the same scope and implicit narrowing conversions are disallowed.
-2. Definite Safety: Non-void functions undergo control-flow reachability analysis to ensure every possible execution path returns a value.
-3. Frictionless Transpilation: IrisScript generates Java source code, enabling debugging, profiling, and integration with existing JVM infrastructure.
-4. Resilient Diagnostics: Lexer, parser, and semantic stages use structured error codes (E0xxx, E1xxx, E2xxx, E3xxx, W2xxx) and source locations to identify faults precisely.
+1. **Explicitness by Design:** Every declaration makes its type, mutability (`variable` vs `constant`), and visibility scope (`unit-local`, `noexport`, or `global`) explicit. Clear boundaries between modules and types eliminate hidden state and implicit surprises.
+2. **Compile-Time Safety:** Strong static typing, mandatory constant initialization, exhaustive return-path verification for non-void functions, and strict scope isolation (including safety locks on `native` code) catch structural and logical bugs before execution.
+3. **Direct JVM Compilation:** Rather than relying on a custom interpreter or heavyweight runtime, IrisScript transpiles cleanly into readable Java source code and compiles directly via standard `javac` and `java` toolchains.
+4. **Actionable Diagnostics:** Every compiler stage—from lexing and parsing through semantic analysis, standard library resolution, and code generation—reports structured, source-mapped diagnostics (`E0xxx`–`E4xxx`, `W2xxx`) with recovery so multiple issues can be surfaced in a single pass.
 
 ---
 
@@ -1333,135 +1333,267 @@ Pass arguments to the program:
 
 ## Comprehensive Code Examples
 
-### 1. Factorial and Recursion
+### 1. Standard Library Math & Geometry Calculator (`import`, `std:math.iris`, `->`, `i"..."`)
+
+Demonstrates importing a built-in standard library with `std:`, accessing exported constants and functions via `->`, and formatting output with interpolated text.
 
 ```IrisScript
-function factorial integer(variable n integer) {
-    if (n <= 1) {
-        return 1;
-    }
-    return n * factorial(n - 1);
+import "std:math.iris" as math;
+
+function distance decimal (constant x1 decimal, constant y1 decimal, constant x2 decimal, constant y2 decimal) {
+    constant dx decimal = x2 - x1;
+    constant dy decimal = y2 - y1;
+    return math->squareRoot(math->power(dx, 2.0) + math->power(dy, 2.0));
 }
 
-function main void() {
-    variable num integer = 7;
-    terminal i"Factorial of ${num} is: ${factorial(num)}\n";
+function main void () {
+    constant radius decimal = math->clamp(7.5, 1.0, 10.0);
+    constant area decimal = math->PI * math->power(radius, 2.0);
+    constant dist decimal = distance(0.0, 0.0, 3.0, 4.0);
+
+    terminal i"Clamped radius: ${radius}\n";
+    terminal i"Circle area: ${area}\n";
+    terminal i"Distance from origin to (3, 4): ${dist}\n";
 }
 ```
 
-### 2. Multi-File Global State and Functions
+---
 
-File: `config.iris`
+### 2. Modular Visibility: `global`, `import`, and `noexport`
+
+Demonstrates multi-file project organization: `global` symbols are shared across all files, unit-local symbols are accessed via `module->member`, and `noexport` helpers stay private to their own module.
+
+File: `session.iris`
 
 ```IrisScript
 global constant APP_NAME text = "IrisEngine";
-global variable currentRuns integer = 0;
+global variable totalEvents integer = 0;
 
-global function logRun void(variable label text) {
-    currentRuns = currentRuns + 1;
-    terminal i"[${APP_NAME}] Run #${currentRuns}: ${label}\n";
+noexport constant INTERNAL_PREFIX text = "[INTERNAL]";
+variable activeUser text = "guest";
+
+noexport function formatTag text (constant level text) {
+    return i"${INTERNAL_PREFIX}[${level}]";
+}
+
+function setUser void (constant username text) {
+    activeUser = username;
+}
+
+global function logEvent void (constant level text, constant message text) {
+    totalEvents++;
+    terminal i"${APP_NAME} ${formatTag(level)} (${activeUser}) #${totalEvents}: ${message}\n";
 }
 ```
 
 File: `main.iris`
 
 ```IrisScript
-function main void() {
-    logRun("Initializing core services");
-    logRun("Executing primary workload");
-    logRun("Shutdown complete");
+import "session.iris" as session;
+
+function main void () {
+    session->setUser("alice");
+    logEvent("INFO", "Service initialized");
+    logEvent("WARN", "Cache miss on startup");
+    terminal i"Total logged events: ${totalEvents}\n";
 }
 ```
 
 Run both files together:
 
-    iris run config.iris main.iris
-
-### 3. Numeric Types and Precision Conversion
-
-```IrisScript
-function main void() {
-    variable intVal integer = 42;
-    variable decVal decimal = 10.5;
-
-    variable sum decimal = intVal + decVal;
-    terminal i"Sum: ${sum}\n";
-
-    variable truncated integer = decVal;
-    terminal i"Truncated: ${truncated}\n";
-}
-```
-
-### 4. While Loops with Skip and Break
-
-```IrisScript
-function main void() {
-    variable count integer = 0;
-    terminal "Even numbers up to 10:\n";
-    while (count < 20) {
-        count = count + 1;
-        if (count % 2 != 0) {
-            skip;
-        }
-        if (count > 10) {
-            break;
-        }
-        terminal "  -> ";
-        terminal count;
-        terminal "\n";
-    }
-}
-```
-
-### 5. Arrays and the length keyword
-
-```IrisScript
-function evensAndOdds void (constant arr integer[]) {
-    variable evens integer = 0;
-    variable odds integer = 0;
-    variable index integer = 0;
-    while (index < length(arr)) {
-        if (arr[index++] % 2 == 0) {
-            evens++;
-        } else {
-            odds++;
-        }
-    }
-    terminal evens;
-    terminal " ";
-    terminal odds;
-}
-
-evensAndOdds({2, 2, 4, 5, 7, 4, 3});
-```
-
-Note that the `length` keyword can be used with text as well.
+    iris run session.iris main.iris
 
 ---
 
-### 6. For Loop
+### 3. Branching: `switch` Statements, `switch` Expressions, and Ternary Operator
 
-This example populates an integer array and prints all its elements on a single line using a `for` loop.
+Demonstrates both forms of `switch` (`when`/`otherwise`), `if`/`elseif`/`else`, and the parenthesized ternary operator `? (cond) -> a : b`.
 
 ```IrisScript
-variable nums integer[] = {10, 25, 3, 47, 8};
-variable line text = "";
-
-for (variable i integer = 0; i < length(nums); i++) {
-    line += i"${nums[i]} ";
+function describeHttpStatus text (constant code integer) {
+    return switch (code) {
+        when 200 -> "OK";
+        when 404 -> "Not Found";
+        when 500 -> "Internal Server Error";
+        otherwise -> "Unknown Status";
+    };
 }
 
-terminal line;
+function main void () {
+    constant status integer = 404;
+    constant label text = describeHttpStatus(status);
+    constant severity text = ? (status >= 500) -> "CRITICAL" : "NORMAL";
+
+    switch (status) {
+        when 200 {
+            terminal i"[${severity}] Request succeeded: ${label}\n";
+        }
+        when 404 {
+            terminal i"[${severity}] Missing resource: ${label}\n";
+        }
+        otherwise {
+            terminal i"[${severity}] Status ${status}: ${label}\n";
+        }
+    }
+}
 ```
 
-Output:
+---
 
-    10 25 3 47 8
+### 4. Function Overloading and Default Parameters
 
-A few things worth noting:
+Demonstrates multiple overloads distinguished by parameter count and types, paired with trailing default parameters.
 
-- The `for` loop's init clause (`variable i integer = 0`) declares `i` in the loop's own block scope; `i` is not accessible outside the loop.
-- The update clause (`i++`) runs after every iteration before the condition is re-evaluated.
+```IrisScript
+function formatValue text (constant value integer, constant unit text = "items") {
+    return i"${value} ${unit}";
+}
+
+function formatValue text (constant value decimal, constant unit text = "kg", constant prefix text = "~") {
+    return i"${prefix}${value} ${unit}";
+}
+
+function main void () {
+    terminal formatValue(42) + "\n";             // "42 items"
+    terminal formatValue(42, "users") + "\n";    // "42 users"
+    terminal formatValue(3.75) + "\n";           // "~3.75 kg"
+    terminal formatValue(9.81, "m/s^2", "") + "\n"; // "9.81 m/s^2"
+}
+```
+
+---
+
+### 5. Loops in Action: `for`, `while`, `foreach`, `skip`, and `break`
+
+Demonstrates all three loop constructs, `skip`/`break` control flow, and `foreach` iteration over both arrays and `text` characters.
+
+```IrisScript
+function isPrime boolean (constant n integer) {
+    if (n < 2) {
+        return false;
+    }
+    variable d integer = 2;
+    while (d * d <= n) {
+        if (n % d == 0) {
+            return false;
+        }
+        d++;
+    }
+    return true;
+}
+
+function main void () {
+    terminal "Primes under 20 (skipping 2):\n";
+    for (variable i integer = 2; i < 30; i++) {
+        if (i == 2) {
+            skip;
+        }
+        if (i >= 20) {
+            break;
+        }
+        if (isPrime(i)) {
+            terminal i"${i} ";
+        }
+    }
+    terminal "\n";
+
+    constant scores integer[] = {85, 92, 78};
+    variable total integer = 0;
+    foreach (constant s : scores) {
+        total += s;
+    }
+    terminal i"Total score: ${total}\n";
+
+    constant word text = "Iris";
+    foreach (constant ch : word) {
+        terminal i"[${ch}]";
+    }
+    terminal "\n";
+}
+```
+
+---
+
+### 6. Multi-Dimensional Arrays, Indexing, and `length`
+
+Demonstrates size-declared and literal 2D arrays, nested `for` iteration with `length`, `text` indexing, and direct array output via `terminal`.
+
+```IrisScript
+function main void () {
+    constant matrix integer[][] = {
+        {1, 2, 3},
+        {4, 5, 6},
+        {7, 8, 9}
+    };
+
+    variable rowSums integer[3];
+    for (variable r integer = 0; r < length(matrix); r++) {
+        variable sum integer = 0;
+        for (variable c integer = 0; c < length(matrix[r]); c++) {
+            sum += matrix[r][c];
+        }
+        rowSums[r] = sum;
+    }
+
+    terminal "Matrix: ";
+    terminal matrix;
+    terminal "\nRow sums: ";
+    terminal rowSums;
+    terminal "\n";
+
+    constant tag text = "IRIS";
+    terminal i"First char: ${tag[0]}, Last char: ${tag[length(tag) - 1]}\n";
+}
+```
+
+---
+
+### 7. Multi-Variable Declarations, Block Scoping, and Shadowing
+
+Demonstrates declaring multiple variables in one statement and lexical block shadowing across nested blocks and `for` loop headers.
+
+```IrisScript
+function main void () {
+    variable x, y integer = 10, 20;
+    terminal i"Outer: x=${x}, y=${y}\n";
+
+    {
+        variable x text = "shadowed in block";
+        terminal i"Inner block: x='${x}', y=${y}\n";
+    }
+
+    for (variable x integer = 0; x < 3; x++) {
+        terminal i"Loop x=${x}\n";
+    }
+
+    terminal i"Back in outer: x=${x}, y=${y}\n";
+}
+```
+
+---
+
+### 8. Type Inspection, Explicit `typecast`, and Recursive Computation
+
+Demonstrates compile-time `type(expr)`, implicit integer-to-decimal widening, explicit `typecast` (both narrowing without `W2001` and numeric-to-`text` formatting), and recursion.
+
+```IrisScript
+function factorial integer (constant n integer) {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+
+function main void () {
+    constant count integer = 5;
+    constant rawAverage decimal = factorial(count) / 7.0;
+    constant wholeAverage integer = typecast(rawAverage, integer); // Explicit narrowing (no W2001)
+    constant formatted text = "avg=" + typecast(rawAverage, text);
+
+    terminal i"${formatted} (truncated=${wholeAverage})\n";
+    terminal i"Types -> count: ${type(count)}, rawAverage: ${type(rawAverage)}, formatted: ${type(formatted)}\n";
+}
+```
 
 ---
 

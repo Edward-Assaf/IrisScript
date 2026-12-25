@@ -103,3 +103,98 @@ function log10 decimal (constant x decimal) {
 function logn decimal (constant x decimal, constant n decimal) {
     return ln(x) / ln(n);
 }
+
+// Rounding
+
+function floor integer (constant x decimal) {
+    constant t integer = typecast(x, integer);
+    return ? (x < t) -> t - 1 : t;
+}
+
+function truncate integer (constant x decimal) {
+    return typecast(x, integer);
+}
+
+function ceil integer (constant x decimal) {
+    constant t integer = typecast(x, integer);
+    return ? (x > t) -> t + 1 : t;
+}
+
+function round integer (constant x decimal) {
+    return ? ((x - floor(x)) >= 0.5) -> ceil(x) : floor(x);
+}
+
+function roundTo decimal (constant x decimal, constant precision integer) {
+    constant factor decimal = power(10, precision);
+    return round(x * factor) / factor;
+}
+
+// Trigonometry
+
+function toDegrees decimal (constant radians decimal) {
+    return radians * 180 / PI;
+}
+
+function toRadians decimal (constant degrees decimal) {
+    return degrees * PI / 180;
+}
+
+function sinRadians decimal (constant radians decimal) {
+    native i"return Math.sin(${radians});";
+}
+
+function cosRadians decimal (constant radians decimal) {
+    native i"return Math.cos(${radians});";
+}
+
+function tanRadians decimal (constant radians decimal) {
+    native i"return Math.tan(${radians});";
+}
+
+function sinDegrees decimal (constant degrees decimal) {
+    return sinRadians(toRadians(degrees));
+}
+
+function cosDegrees decimal (constant degrees decimal) {
+    return cosRadians(toRadians(degrees));
+}
+
+function tanDegrees decimal (constant degrees decimal) {
+    return tanRadians(toRadians(degrees));
+}
+
+function sinHyperbolic decimal (constant x decimal) {
+    native i"return Math.sinh(${x});";
+}
+
+function cosHyperbolic decimal (constant x decimal) {
+    native i"return Math.cosh(${x});";
+}
+
+function tanHyperbolic decimal (constant x decimal) {
+    return sinHyperbolic(x) / cosHyperbolic(x);
+}
+
+function arcsinRadians decimal (constant x decimal) {
+    native i"return Math.asin(${x});";
+}
+
+function arcsinDegrees decimal (constant x decimal) {
+    return toDegrees(arcsinRadians(x));
+}
+
+function arccosRadians decimal (constant x decimal) {
+    native i"return Math.acos(${x});";
+}
+
+function arccosDegrees decimal (constant x decimal) {
+    return toDegrees(arccosRadians(x));
+}
+
+function arctanRadians decimal (constant x decimal) {
+    native i"return Math.atan(${x});";
+}
+
+function arctanDegrees decimal (constant x decimal) {
+    return toDegrees(arctanRadians(x));
+}
