@@ -114,6 +114,16 @@ import "std:math.iris" as math;
 | `arctanRadians` | `x` (decimal) | `decimal` | Returns the arc tangent of `x` in radians. |
 | `arctanDegrees` | `x` (decimal) | `decimal` | Returns the arc tangent of `x` in degrees. |
 
+### Numerical Utilities
+
+| Function | Parameters | Return Type | Description |
+|:---|:---|:---|:---|
+| `isPrime` | `x` (integer) | `boolean` | Returns `true` if `x` is a prime number, `false` otherwise. |
+| `factorial` | `x` (integer) | `integer` | Returns the factorial of `x` (x!). |
+| `hypotenuse` | `side1` (decimal), `side2` (decimal) | `decimal` | Returns the hypotenuse of a right triangle with sides `side1` and `side2`. |
+| `lerp` | `begin` (decimal), `end` (decimal), `t` (decimal) | `decimal` | Returns the linear interpolation between `begin` and `end` at parameter `t` (0.0 to 1.0). |
+| `approximatelyEqual` | `x` (decimal), `y` (decimal), `error` (decimal) | `boolean` | Returns `true` if `x` and `y` are approximately equal within the specified error margin (`\|x-y\| <= error`). |
+
 ### Example Usage
 
 ```IrisScript
