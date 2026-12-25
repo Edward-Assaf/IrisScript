@@ -39,8 +39,8 @@ This repository contains the language specification, compiler pipeline, diagnost
   - [6. Compilation and Runtime Launcher (CompilerServices)](#6-compilation-and-runtime-launcher-compilerservices)
   - [7. JDK Discovery (JdkLocator)](#7-jdk-discovery-jdklocator)
 - [CLI Reference](#cli-reference)
-- [Tooling and VS Code Extension](#tooling-and-vs-code-extension)
 - [Comprehensive Code Examples](#comprehensive-code-examples)
+- [Tooling and VS Code Extension](#tooling-and-vs-code-extension)
 - [License](#license)
 
 ---
