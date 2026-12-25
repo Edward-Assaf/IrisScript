@@ -101,5 +101,5 @@ function log10 decimal (constant x decimal) {
 }
 
 function logn decimal (constant x decimal, constant n decimal) {
-    return ln(x) / ln (10);
+    return ln(x) / ln(n);
 }

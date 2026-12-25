@@ -1,4 +1,4 @@
-# IrisScript Language (v.1.5.1)
+# IrisScript Language (v1.5.1)
 
 IrisScript is a statically typed, structured programming language designed for clarity, safety, and seamless execution on the Java Virtual Machine. IrisScript compiles into Java source code, which is then compiled and executed using an installed Java Development Kit (JDK).
 
@@ -27,6 +27,7 @@ This repository contains the language specification, compiler pipeline, diagnost
   - [Functions and Signatures](#functions-and-signatures)
   - [Scope Rules: Unit-Local vs Global](#scope-rules-unit-local-vs-global)
   - [Modules & Importing](#modules--importing)
+  - [Native Java Interoperability (native)](#native-java-interoperability-native)
   - [Program Entry Points and Execution Modes](#program-entry-points-and-execution-modes)
 - [Diagnostic and Error Code Catalog](#diagnostic-and-error-code-catalog)
 - [Compiler Architecture and Pipeline](#compiler-architecture-and-pipeline)
@@ -163,9 +164,11 @@ Important: JDK discovery inside IrisScript occurs only after the compiler JVM ha
 
 ### 1. Script Mode (Hello World)
 
-Create a file named hello.iris:
+Create a file named `hello.iris`:
 
-    terminal "Hello, World!\n";
+```IrisScript
+terminal "Hello, World!\n";
+```
 
 Run directly:
 
@@ -179,12 +182,14 @@ Linux/macOS:
 
 ### 2. Structured Program Mode (Main Function)
 
-Create program.iris:
+Create `program.iris`:
 
-    function main void() {
-        variable message text = "Welcome to IrisScript 1.0!\n";
-        terminal message;
-    }
+```IrisScript
+function main void() {
+    variable message text = "Welcome to IrisScript 1.0!\n";
+    terminal message;
+}
+```
 
 Run:
 
@@ -212,12 +217,13 @@ Identifiers must start with an ASCII letter (a-z, A-Z) or an underscore (_), fol
 
 The following reserved words cannot be used as identifiers:
 
-    boolean    break      constant   decimal    else
-    elseif     false      for        function   global
-    if         integer    length     otherwise  return
+    as         boolean    break      constant   decimal
+    else       elseif     false      for        foreach
+    function   global     if         import     integer
+    length     native     noexport   otherwise  return
     size       skip       switch     terminal   text
     true       type       typecast   variable   void
-    when       while      foreach    import     as
+    when       while
 
 #### Comments
 
@@ -225,22 +231,28 @@ Both single-line and multi-line comments are supported.
 
 Single-line comment:
 
-    // This is a single-line comment.
+```IrisScript
+// This is a single-line comment.
+```
 
 Multi-line comment:
 
-    /*
-       This is a multi-line
-       block comment.
-    */
+```IrisScript
+/*
+   This is a multi-line
+   block comment.
+*/
+```
 
 #### Text Interpolation and Escapes
 
 Text literals are enclosed in double quotes. Prefixing a text literal with `i` enables text interpolation:
 
-    variable name text = "Iris";
-    variable count integer = 5;
-    terminal i"Hello, ${name}! Count is ${count * 2}.\n";
+```IrisScript
+variable name text = "Iris";
+variable count integer = 5;
+terminal i"Hello, ${name}! Count is ${count * 2}.\n";
+```
 
 Inside `${...}`, any valid IrisScript expression can be evaluated and converted to text.
 
@@ -271,15 +283,17 @@ IrisScript provides five built-in types:
 
 IrisScript provides a built-in `type(expr)` operator that returns the compile-time type of any expression as a `text` value:
 
-    variable x integer = 42;
-    variable nums integer[] = { 1, 2, 3 };
+```IrisScript
+variable x integer = 42;
+variable nums integer[] = { 1, 2, 3 };
 
-    terminal type(x);          // "integer"
-    terminal type(nums);       // "integer[]"
-    terminal type(1.5);        // "decimal"
-    terminal type(x > 0);      // "boolean"
-    terminal type("hello");    // "text"
-    terminal type(type(x));    // "text"
+terminal type(x);          // "integer"
+terminal type(nums);       // "integer[]"
+terminal type(1.5);        // "decimal"
+terminal type(x > 0);      // "boolean"
+terminal type("hello");    // "text"
+terminal type(type(x));    // "text"
+```
 
 The returned text representation uses IrisScript's type nomenclature, with `[]` for each array dimension (e.g. `integer`, `decimal[]`, `integer[][]`). Because IrisScript is statically typed, `type(expr)` is evaluated at compile time.
 
@@ -290,25 +304,27 @@ The returned text representation uses IrisScript's type nomenclature, with `[]` 
 
 #### Type-Casting: `typecast(expr, type)`
 
-IrisScript provides a built-in `typecast(expr, type)` operator that casts an expression according to a provided type name. This operator can be used to cast expressions from and to integer, decimal and text types, while arrays and booleans are not castable types.
+IrisScript provides a built-in `typecast(expr, type)` operator that explicitly casts an expression to a target type. This operator supports conversions among `integer`, `decimal`, and `text` types; arrays and `boolean` values cannot be cast to other types.
 
-Using `typecast` for numeric conversions has the same functionality detailed in the previous section, but a warning will not be emitted for the narrowing conversion in this case, because explicitness in numeric conversions (using `typecast`) is interpreted as user-aware, intentional behvaior.
+Using `typecast` for numeric conversions follows the same semantics detailed in the previous section, except that narrowing conversions (`decimal` to `integer`) do not emit precision-loss warning `W2001`, because explicit casting is treated as an intentional conversion by the programmer.
 
-Using `typecast` to cast a numeric expression (integer or decimal) to text type returns a text representation of the numeric expression equivalent to Java's `String.valueOf(expr)`.
+Casting a numeric expression (`integer` or `decimal`) to `text` produces its string representation, equivalent to Java's `String.valueOf(expr)`.
 
-    variable x decimal = 15.6;
+```IrisScript
+variable x decimal = 15.6;
 
-    variable y integer = typecast(x, integer); 
-    terminal y; // 15, no warning for precision loss
+variable y integer = typecast(x, integer);
+terminal y; // 15, no warning for precision loss
 
-    variable z text = typecast(x, text);
-    terminal z; // "15.6"
+variable z text = typecast(x, text);
+terminal z; // "15.6"
+```
 
-The following are the rules for type-casting to be valid:
-1. An array expression or boolean expression cannot be casted, unless it is being casted to the same type (e.g. boolean to boolean, integer[] to integer[]... etc).
-2. A text expression currently cannot be casted to numeric types, even if the underlying text literal represents a numeric value.
-3. Numeric conversions (decimal to integer, integer to decimal) are valid. However, a  precision-loss warning is not emitted for the narrowing conversion (decimal to integer).
-4. Numeric expressions (decimal, integer) can be casted to text type, resulting in a text representation of the numeric expression.
+The following rules govern valid type-casting:
+1. An array or `boolean` expression cannot be cast to a different type; only identity casts (e.g., `boolean` to `boolean`, `integer[]` to `integer[]`) are permitted.
+2. A `text` expression cannot currently be cast to numeric types, even if the underlying literal represents a numeric value.
+3. Numeric conversions (`decimal` to `integer`, `integer` to `decimal`) are valid, and narrowing conversions via `typecast` suppress warning `W2001`.
+4. Numeric expressions (`decimal`, `integer`) can be cast to `text`, producing a text representation of the numeric value.
 
 #### Text Equality Semantics
 
@@ -322,34 +338,46 @@ Variables and constants are declared at the top level or within block statements
 
 #### Mutable Variables (`variable`)
 
-    variable counter integer = 0;
-    counter = counter + 1;
+```IrisScript
+variable counter integer = 0;
+counter = counter + 1;
+```
 
 #### Immutable Constants (`constant`)
 
 Constants cannot be reassigned once initialized. An initializer is mandatory:
 
-    constant MAX_RETRIES integer = 5;
+```IrisScript
+constant MAX_RETRIES integer = 5;
+```
 
-Reassigning MAX_RETRIES produces error E2012.
+Reassigning `MAX_RETRIES` produces error `E2012`.
 
 #### Multi-Variable Declarations
 
 Multiple variables or constants sharing the same type can be declared in a single statement using a comma-separated list of identifiers:
 
-    variable x, y integer = 12, 15;
-    constant a, b, c text = "alpha", "beta", "gamma";
+```IrisScript
+variable x, y integer = 12, 15;
+constant a, b, c text = "alpha", "beta", "gamma";
+```
 
 General syntax:
 
-    [global] variable v1, v2, ..., vn <type> [= expr1, expr2, ..., exprn];
-    [global] constant c1, c2, ..., cn <type> = expr1, expr2, ..., exprn;
+```IrisScript
+[global | noexport] variable v1, v2, ..., vn <type> [= expr1, expr2, ..., exprn];
+[global | noexport] constant c1, c2, ..., cn <type> = expr1, expr2, ..., exprn;
+```
 
 Rules:
-1. All identifiers declared within the statement share the specified <type>.
-2. When initializing with =, the number of initializer expressions must match the number of declared identifiers (otherwise error E1025 is raised).
+1. All identifiers declared within the statement share the specified `<type>`.
+2. When initializing with `=`, the number of initializer expressions must match the number of declared identifiers (otherwise error `E1025` is raised).
 3. Mutable variables may be declared without initializers:
-       variable i, j, k integer;
+
+```IrisScript
+variable i, j, k integer;
+```
+
 4. Constants must each have an initializer expression.
 
 ---
@@ -380,98 +408,116 @@ Expressions are evaluated according to the following precedence hierarchy, from 
 
 Braces are mandatory for block bodies:
 
-    if (score >= 90) {
-        terminal "Grade: A\n";
-    } elseif (score >= 80) {
-        terminal "Grade: B\n";
-    } else {
-        terminal "Grade: C or below\n";
-    }
+```IrisScript
+if (score >= 90) {
+    terminal "Grade: A\n";
+} elseif (score >= 80) {
+    terminal "Grade: B\n";
+} else {
+    terminal "Grade: C or below\n";
+}
+```
 
-The condition expression must evaluate strictly to boolean.
+The condition expression must evaluate strictly to `boolean`.
 
 #### Ternary Operator
 
-It can be used as a short form of conditionals. Formally:
+The ternary operator provides a concise conditional expression. Formally:
 
-    ? (expr) -> br1 : br2
+```IrisScript
+? (expr) -> br1 : br2
+```
 
-is exactly equivalent, in terms of the result, to calling this function:
+is semantically equivalent to evaluating the following function:
 
-    function ternary <return-type> (expr, br1, br2) {
-        if (expr) {
-            return br1;
-        }
-        return br2;
+```IrisScript
+function ternary <return-type> (expr, br1, br2) {
+    if (expr) {
+        return br1;
     }
+    return br2;
+}
+```
 
-Both `br1` and `br2` must be expressions, and they must have compatible types. And `expr` must be a boolean expression, otherwise an error is raised. A simple example would be:
+Both `br1` and `br2` must be expressions with compatible types, and `expr` must evaluate to `boolean`; otherwise, a semantic error is raised. For example:
 
-    variable x integer = 12;
-    variable y text = ? (x % 2 == 0) -> "even" : "odd";
-    terminal y; // prints 'even'
+```IrisScript
+variable x integer = 12;
+variable y text = ? (x % 2 == 0) -> "even" : "odd";
+terminal y; // prints 'even'
+```
 
-**Note:** The requirement of the ternary condition to be grouped inside a pair of `()` was explicitly added as a consequence of the imported identifier expression, to avoid ambiguity when it comes to the use of the `->` operator. 
+**Note:** Requiring parentheses around the ternary condition resolves syntactic ambiguity with the `->` operator used in imported-identifier expressions.
 
 #### Switch Conditional
 
-There are two kinds of switch conditionals, switch statements and switch expressions. A switch statement is another form of if-elseif-else branching where a target is compared with values. Formally:
+There are two kinds of switch conditionals: switch statements and switch expressions. A switch statement is a multi-way branching construct where a target expression is compared against literal values. Formally:
 
-    switch (target) {
-        when val1 {
-            statements1
-        }
-        when val2 {
-            statements2
-        }
-        otherwise {
-            statements3
-        }
-    }
-
-is exactly equivalent, in terms of the result, to writing:
-
-    if (target equals val1) {
+```IrisScript
+switch (target) {
+    when val1 {
         statements1
-    } elseif (target equals val2) {
+    }
+    when val2 {
         statements2
-    } else {
+    }
+    otherwise {
         statements3
     }
+}
+```
 
-However, these rules apply to switch statements:
-1. Duplicate `when` branches are not allowed. In the previous example, `val1` and `val2` cannot be expressions of the same value.
-2. Expressions of `when` branches can only be literal primitive expressions (integer, decimal, text, boolean).
-3. The target of a switch statement must be an expression that returns a primitive (integer, decimal, text, boolean). An array, for example, is not a valid switch statement target.
-4. The `otherwise` branch is not mandatory, equivalent to the `else` branch.
+is semantically equivalent to writing:
 
-A switch expression, on the other hand, replaces statements of each branch with an expression to return. It can be thought of as a multi-branch ternary operator. Formally:
+```IrisScript
+if (target == val1) {
+    statements1
+} elseif (target == val2) {
+    statements2
+} else {
+    statements3
+}
+```
 
-    switch(target) {
-        case val1 -> expr1;
-        case val2 -> expr2;
-        otherwise -> expr3;
+The following rules apply to switch statements:
+1. Duplicate `when` branches are disallowed; `val1` and `val2` cannot evaluate to the same value.
+2. `when` branch expressions must be primitive literals (`integer`, `decimal`, `text`, or `boolean`).
+3. The switch target must evaluate to a primitive type (`integer`, `decimal`, `text`, or `boolean`); arrays are not valid switch targets.
+4. The `otherwise` branch is optional, analogous to an `else` branch.
+
+A switch expression replaces statement blocks with value-producing expressions, acting as a multi-branch ternary operator. Formally:
+
+```IrisScript
+switch (target) {
+    when val1 -> expr1;
+    when val2 -> expr2;
+    otherwise -> expr3;
+}
+```
+
+is semantically equivalent to evaluating:
+
+```IrisScript
+function switch <return-type> (target, val1, val2, expr1, expr2, expr3) {
+    if (target == val1) {
+        return expr1;
+    } elseif (target == val2) {
+        return expr2;
+    } else {
+        return expr3;
     }
+}
+```
 
-is exactly equivalent, in terms of the result, to calling this function:
+Switch expressions follow the same rules as switch statements, except that an `otherwise` branch is mandatory to guarantee that every branch yields a value (and all branch expressions must have compatible types). Example:
 
-    function switch <return-type> (target, val1, val2, expr1, expr2, expr3) {
-        if (target equals val1) {
-            return expr1;
-        } elseif (target equals val2) {
-            return expr2;
-        } else {
-            return expr3;
-        }
-    }
-
-And it follows the same rules of a switch statement mentioned above, except for rule 4, as an `otherwise` branch is required in a switch expression to ensure all paths return a value. An example:
-
-    variable x integer = 12;
-    terminal switch(x) {
-        when 10 -> 20;
-        otherwise -> 50;
-    }; // prints 50
+```IrisScript
+variable x integer = 12;
+terminal switch (x) {
+    when 10 -> 20;
+    otherwise -> 50;
+}; // prints 50
+```
 
 ---
 
@@ -481,46 +527,54 @@ IrisScript provides both `while` loops and C/Java-style `for` loops for structur
 
 #### The `while` Loop
 
-The while loop continues executing as long as its condition remains true:
+The `while` loop continues executing as long as its condition evaluates to `true`:
 
-    variable i integer = 0;
+```IrisScript
+variable i integer = 0;
 
-    while (i < 10) {
-        i = i + 1;
-        if (i == 5) {
-            skip;
-        }
-        if (i == 8) {
-            break;
-        }
-        terminal i;
-        terminal "\n";
+while (i < 10) {
+    i = i + 1;
+    if (i == 5) {
+        skip;
     }
+    if (i == 8) {
+        break;
+    }
+    terminal i;
+    terminal "\n";
+}
+```
 
 #### The `for` Loop
 
 The `for` loop provides structured iteration over ranges and sequences with three distinct, optional clauses:
 
-    for ( [initializations] ; [condition] ; [updates] ) {
-        // loop body
-    }
+```IrisScript
+for ( [initializations] ; [condition] ; [updates] ) {
+    // loop body
+}
+```
 
 ##### 1. Initializations
 
 The initialization clause executes once before the loop begins. It supports:
 
 - **Variable or Constant Declarations:** Declaring one or more loop-scoped variables or constants sharing the same type. The variables declared are scoped exclusively to the loop header and body:
-```
+
+```IrisScript
 for (variable i integer = 0; i < 10; i = i + 1) { ... }
 for (variable i, j integer = 0, 10; i < j; i = i + 1, j = j - 1) { ... }
 ```
 
-- **Comma-Separated Expressions:** Reusing existing variables or executing side-effects:
-```
+- **Comma-Separated Expressions:** Reusing existing variables or executing side effects:
+
+```IrisScript
 for (i = 0, j = 100; i < j; i = i + 1) { ... }
 ```
+
 - **Empty:** Omitting initialization altogether:
-```
+
+```IrisScript
 for (; i < 10; i = i + 1) { ... }
 ```
 
@@ -536,7 +590,8 @@ Evaluated *before* every iteration:
 Executes at the end of each iteration, *and immediately whenever `skip` is encountered*:
 
 - Accepts a comma-separated list of side-effect expressions (assignments, increments/decrements, calls):
-```
+
+```IrisScript
 for (variable i integer = 0; i < 10; i = i + 1, counter = counter + 2) { ... }
 ```
 
@@ -544,12 +599,15 @@ for (variable i integer = 0; i < 10; i = i + 1, counter = counter + 2) { ... }
 
 #### The `foreach` Loop
 
-The foreach loop provides a convenient way to iterate over the elements of an iterable expression without manually managing an index or iteration counter. Unlike traditional for loops, foreach automatically retrieves each element from the iterable and assigns it to a loop variable.
+The `foreach` loop provides a concise way to iterate over the elements of an iterable expression without manually managing an index or loop counter.
 
 ##### Syntax
-    foreach ([variable | constant] name : expression) {
-        // Statements
-    }
+
+```IrisScript
+foreach ([variable | constant] name : expression) {
+    // Statements
+}
+```
 
 ##### Components
 
@@ -571,22 +629,25 @@ The expression must evaluate to one of these supported types. Other types are no
 
 ##### Type Inference
 
-The loop variable does not require an explicit type declaration. Its type is automatically inferred from the type of the elements contained in the iterable expression. For example:
+The loop variable does not require an explicit type declaration. Its type is automatically inferred from the element type of the iterable expression:
 
-    variable numbers integer[] = {10, 20, 30};
+```IrisScript
+variable numbers integer[] = {10, 20, 30};
 
-    foreach (variable number : numbers) {
-        terminal number;
-    }
+foreach (variable number : numbers) {
+    terminal number;
+}
+```
 
-In this example, number is automatically inferred to be of type integer, since numbers is an array of integers. The same principle applies to other array element types and text expressions.
+In this example, `number` is inferred to be of type `integer`, since `numbers` is an array of `integer` values. The same principle applies to other array element types and `text` expressions.
 
 ##### Variable Mutability
 
-The foreach loop supports both mutable and immutable iteration variables.
+The `foreach` loop supports both mutable and immutable iteration variables.
 
 - Mutable variable:
-```
+
+```IrisScript
 variable numbers integer[] = {1, 2, 3};
 
 foreach (variable number : numbers) {
@@ -594,27 +655,32 @@ foreach (variable number : numbers) {
     terminal number;
 }
 ```
+
 - Immutable variable:
-```
+
+```IrisScript
 variable numbers integer[] = {1, 2, 3};
 
 foreach (constant number : numbers) {
     terminal number;
 }
 ```
+
 When declared using `constant`, the loop variable cannot be reassigned within the loop body.
 
 ##### Iterating Over Text
 
-When the iterable expression evaluates to text, the loop iterates over its individual characters.
+When the iterable expression evaluates to `text`, the loop iterates over its individual characters:
 
-    variable message text = "IrisScript";
+```IrisScript
+variable message text = "IrisScript";
 
-    foreach (constant character : message) {
-        terminal character;
-    }
+foreach (constant character : message) {
+    terminal character;
+}
+```
 
-Each iteration assigns the next character to 'character'. Note that in IrisScript, individual characters in a text expression are also of type `text`.
+Each iteration assigns the next character to `character`. Note that in IrisScript, individual characters extracted from a `text` value are also of type `text`.
 
 ##### Iteration Behavior
 
@@ -639,49 +705,65 @@ The loop terminates automatically after the last element has been visited. No ma
 
 ### Arrays
 
-Arrays in IrisScript represent a list or a sequence of ordered and indexed elements. Arrays come in four basic types, integer[], decimal[], text[], boolean[]. Arrays require a fixed size to be determined at declaration. It can be determined in two ways, either via a size-declaration:
+Arrays in IrisScript represent an ordered, fixed-size sequence of indexed elements across four primitive element types: `integer[]`, `decimal[]`, `text[]`, and `boolean[]`. An array's size must be fixed at declaration, either via explicit size declaration:
 
-    variable numbers integer[10]; // an array of integers with size 10 (10 elements)
-    variable names text[5];
+```IrisScript
+variable numbers integer[10]; // an array of 10 integers
+variable names text[5];
+```
 
-Or via the array literal initialization:
+or via array literal initialization:
 
-    variable numbers integer[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}; // an array of integers with size 10 (10 elements)
-    variable flags boolean[] = {true, false, true, false};
+```IrisScript
+variable numbers integer[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}; // 10 elements
+variable flags boolean[] = {true, false, true, false};
+```
 
-Similar to variables, arrays can also either be declared as variable arrays or constant arrays. A constant array has to be initialized with an array literal initialization:
+Like scalar variables, arrays can be declared with `variable` or `constant`. A `constant` array must be initialized with an array literal:
 
-    constant names text[] = {"Alice", "Bob", "Charlie", "David", "Eve"};
-    constant numbers integer[]; // error
+```IrisScript
+constant names text[] = {"Alice", "Bob", "Charlie", "David", "Eve"};
+constant numbers integer[]; // error
+```
 
-Constant arrays, like constant variables, are not reassignable. However, this does not prohibit reassigning the elements of a constant array, as the constraint only applies to the array reference. Also, an initialized array cannot specify a fixed-size:
+Constant arrays cannot be reassigned to a new array reference, though individual elements may still be modified. Furthermore, an initialized array cannot specify an explicit size:
 
-    variable test integer[] = {1, 2, 3};
-    variable test2 integer[3] = {1, 2, 3}; // error
+```IrisScript
+variable test integer[] = {1, 2, 3};
+variable test2 integer[3] = {1, 2, 3}; // error
+```
 
-IrisScript supports multi-dimensional arrays in the same way. A simple 2D array can be defined as follows:
+IrisScript supports multi-dimensional arrays in the same manner:
 
-    variable test integer[][] = {{1,2},{3,4},{5,6,7}};
-    variable test2 integer[2][3];
-    variable test3 integer[2][]; // error, no partial-size declarations are allowed
-    variable test4 integer[2][2] = {{1,2},{3,4},{5,6}}; // error, size-declared arrays can't be initialized
+```IrisScript
+variable test integer[][] = {{1, 2}, {3, 4}, {5, 6, 7}};
+variable test2 integer[2][3];
+variable test3 integer[2][]; // error: partial size declarations are disallowed
+variable test4 integer[2][2] = {{1, 2}, {3, 4}, {5, 6}}; // error: size-declared arrays cannot be initialized
+```
 
-Elements of an array in IrisScript can be accessed using the index operator just like any other language. Some examples:
+Array elements are accessed using standard bracket indexing:
 
-    arr[i]; // 1D-array element access
-    arr[i][j]; // 2D-array element access
+```IrisScript
+arr[i];    // 1D-array element access
+arr[i][j]; // 2D-array element access
+```
 
-Formally, if `arr` is an n-dimensional array, `arr[i]` returns the i'th (n-1)-dimensional element of `arr`. Note that indices can be used as well with text variables to return a specific character.
+Formally, if `arr` is an $n$-dimensional array, `arr[i]` yields the $i$-th $(n-1)$-dimensional element. Indexing is also supported on `text` values to retrieve an individual character as a `text`:
 
-    variable x text = "hello";
-    variable part text = x[4]; // part = "o"
+```IrisScript
+variable x text = "hello";
+variable part text = x[4]; // "o"
+```
 
-You can use the `length` keyword to retrieve the length of an array, or even just a text.
+The `length` operator retrieves the number of elements in an array or the number of characters in a `text` value:
 
-    variable x integer[] = {1,2,3};
-    variable y text = "hello";
-    terminal length(x); // 3
-    terminal length(y); // 5
+```IrisScript
+variable x integer[] = {1, 2, 3};
+variable y text = "hello";
+terminal length(x); // 3
+terminal length(y); // 5
+```
 
 ---
 
@@ -689,21 +771,25 @@ You can use the `length` keyword to retrieve the length of an array, or even jus
 
 IrisScript uses the dedicated keyword `terminal` for standard output:
 
-    terminal <expression>;
+```IrisScript
+terminal <expression>;
+```
 
-- The expression must not be void.
+- The expression must not be `void`.
 - The transpiler maps `terminal <expression>;` to `System.out.print(<expression>);`.
-- While arrays are references, using `terminal <array-identifier>;` will print a text representation of the array's elements instead of the array reference, unlike Java.
+- For array expressions, `terminal` formats and prints the array's contents rather than its JVM object reference.
 
 ---
 
 ### Functions and Signatures
 
-Functions are defined with the function keyword, followed by the function name, return type, formal parameters, and a block body:
+Functions are defined with the `function` keyword, followed by the function name, return type, formal parameters, and a block body:
 
-    function add integer(variable a integer, variable b integer) {
-        return a + b;
-    }
+```IrisScript
+function add integer(variable a integer, variable b integer) {
+    return a + b;
+}
+```
 
 #### Function Rules
 
@@ -714,48 +800,42 @@ Functions are defined with the function keyword, followed by the function name, 
 
 #### Default Parameters
 
-A function parameter can have a default value that is assigned to it in cases where the call expression fails to provide a corresponding argument.
+A function parameter may specify a default value that is used when a call expression omits the corresponding argument:
 
-```
+```IrisScript
 function check void(variable a integer, variable b integer = 1) {
     terminal b;
 }
-check(1,5); // b = 5
-check(3);   // b = 1
-check();    // error
+check(1, 5); // b = 5
+check(3);    // b = 1
+check();     // error
 ```
 
-In this example, parameter `b` received a default value (`=1`). This default value is only used when a corresponding argument is not provided in the call expression. 
+In this example, `b` has a default value of `1`. When `check(1, 5)` supplies both arguments, `b` receives `5`. When `check(3)` supplies only one argument, `a` receives `3` and `b` falls back to `1`. Calling `check()` fails because parameter `a` has no default value and was not provided an argument.
 
-In the first test, `check(1,5)` provided two arguments, one for each parameter. Thus, `b` will be set to 5, ignoring the default value when a valid argument is provided.
+**Note:** Default parameters are permitted only at the end of a parameter list. Declaring a required parameter after a parameter with a default value raises error `E1029`.
 
-In the second test, `check(3)` provided one argument only, for parameter `a`. Thus, parameter `b` will be set to the default value (1) as no valid argument was provided by the call expression. 
+A parameter's default expression is evaluated in the enclosing unit scope rather than the function's local scope. Consequently, a default expression cannot reference another parameter of the same function, though it may reference top-level or global symbols:
 
-Note that `check()` still fails and raises an error since parameter `a` neither has a default value nor was provided a fallback default value. Under these rules, a call expression fails when a parameter that __has no default__ value fails to receive a corresonding argument.
-
-**Note**: Default parameters are only permitted at the end of the parameters list in a function declaration. If a parameter with no default value appears after any default parameter, error E1029 is raised.
-
-A default parameter's default value **does not** live in the local scope of the function. A direct result of this is that a parameter's default value can never be an identifier of another parameter within the function's declaration, as parameter declarations live in the function's local scope, but it can be any valid expression otherwise.
-
-```
-function f void (variable x integer, variable y integer = x) {...} // illegal
+```IrisScript
+function f void (variable x integer, variable y integer = x) { ... } // illegal
 
 variable t integer = 12;
-function h void (variable k integer, variable m integer = t) {...} // legal
+function h void (variable k integer, variable m integer = t) { ... } // legal
 ```
 
 #### Function Overloading
 
-IrisScript supports function overloading as of v1.4. Two declared functions can have the same name as long as at least one of the following is true:
+IrisScript supports function overloading as of v1.4. Multiple functions may share the same name provided that at least one of the following holds:
 
-1. The two functions have a different number of parameters.
-2. The two functions differ in the type of at least one parameter. In this case, only parameters of the same order from each function are checked.
+1. The functions have different numbers of parameters.
+2. At least one pair of corresponding parameters differs in type.
 
-Call expressions are optimized to look for the best-matching function declaration among the overloads. If no function declaration matches the arguments list in the call expression, error E2019 is raised.
+Call expressions select the best-matching overload among all visible candidates. If no overload matches the supplied argument list, error `E2019` is raised.
 
-There may be multiple matching function declarations per call expression. In this case, the compiler assigns scores to each function declaration based on criteria like exact match, widening conversions and narrowing conversions, and the declaration with the highest score is chosen.
+When multiple overloads are compatible, the compiler scores each candidate based on exact type matches, widening conversions, and narrowing conversions, selecting the highest-scoring overload:
 
-```
+```IrisScript
 function f void (variable x integer) {
     terminal 1;
 }
@@ -768,17 +848,17 @@ function f void (variable x integer, variable y decimal) {
     terminal 3;
 }
 
-f(1);     // 1
-f(1,1);   // 2
-f(1,1.0); // 3
-f(1.0,1); // 2
+f(1);      // 1
+f(1, 1);   // 2
+f(1, 1.0); // 3
+f(1.0, 1); // 2
 ```
 
-The main idea in matching is that exact matches have precedence over widening converions, and widening conversions have precedence over narrowing conversions.
+Exact matches take precedence over widening conversions, which in turn take precedence over narrowing conversions.
 
-In the case of one or more function declarations having the maximum score, error E2046 is raised to indicate ambiguity in the arguments list provided.
+If multiple overloads tie for the highest score, error `E2046` is raised to report an ambiguous call.
 
-**Special Case**: If a call expression `f(a,b,c)` finds two matching function declarations: `f(x,y,z)` and `f(x,y,z,w=1)` (one with 3 parameters and one with 4 parameters where one is a default parameter), the compiler will choose the declaration with the least amount of parameters. Thus, in this case, `f(x,y,z)` is chosen over `f(x,y,z,w=1)`.
+**Special Case:** When a call `f(a, b, c)` matches both `f(x, y, z)` (3 parameters) and `f(x, y, z, w = 1)` (4 parameters with a default), the compiler selects the overload with the fewest parameters—in this case, `f(x, y, z)`.
 
 ---
 
@@ -790,23 +870,27 @@ IrisScript supports modular compilation across multiple .iris files simultaneous
 
 Any function or top-level variable declared without `global` is visible only within the file in which it is defined.
 
-Example in FileA.iris:
+Example in `FileA.iris`:
 
-    function helper integer() {
-        return 42;
-    }
+```IrisScript
+function helper integer() {
+    return 42;
+}
+```
 
-FileB.iris cannot access `helper()` unless it is declared global.
+`FileB.iris` cannot access `helper()` directly unless it is declared `global` or `FileA.iris` is imported.
 
 #### Global Declarations (global)
 
-Prefixing a declaration with `global` makes it accessible across all compilation units in the build:
+Prefixing a top-level declaration with `global` makes it accessible across all compilation units in the build:
 
-    global variable appVersion text = "1.0.0";
+```IrisScript
+global variable appVersion text = "1.0.0";
 
-    global function computeBonus decimal(variable salary decimal) {
-        return salary * 0.15;
-    }
+global function computeBonus decimal(variable salary decimal) {
+    return salary * 0.15;
+}
+```
 
 Other source files in the same compilation can access these declarations without import statements.
 
@@ -815,23 +899,27 @@ Other source files in the same compilation can access these declarations without
 IrisScript uses lexical block scoping. Variables declared inside a block (`{ ... }`) or loop header are visible only within that block and its nested child scopes.
 
 - **Re-declaration (Disallowed in Same Scope):** Declaring two variables with the same identifier in the *exact same* scope produces diagnostic error `E2003`.
-- **Variable Shadowing (Allowed in Inner Scopes):** Declaring a variable in an inner block or loop with the same name as a variable in an outer (enclosing) scope is fully permitted. Inside the inner block, the inner declaration *shadows* the outer variable, and any references to that name resolve to the innermost declaration:
+- **Variable Shadowing (Allowed in Inner Scopes):** Declaring a variable in an inner block or loop with the same name as a variable in an outer (enclosing) scope is permitted. Inside the inner block, the inner declaration *shadows* the outer variable, and references to that name resolve to the innermost declaration:
 
-      variable count integer = 10;
-      if (count > 0) {
-          variable count integer = 99; // Legal: shadows outer 'count'
-          terminal count;              // Prints 99
-      }
-      terminal count;                  // Prints 10
+```IrisScript
+variable count integer = 10;
+if (count > 0) {
+    variable count integer = 99; // Legal: shadows outer 'count'
+    terminal count;              // Prints 99
+}
+terminal count;                  // Prints 10
+```
 
 - **Nested Loops and Shadowing:**
   A `for` loop's initialization clause creates its own scope. A loop variable can shadow an outer variable or parameter:
 
-      variable i integer = 50;
-      for (variable i integer = 0; i < 5; i = i + 1) {
-          terminal i; // Prints 0, 1, 2, 3, 4
-      }
-      terminal i;     // Prints 50
+```IrisScript
+variable i integer = 50;
+for (variable i integer = 0; i < 5; i = i + 1) {
+    terminal i; // Prints 0, 1, 2, 3, 4
+}
+terminal i;     // Prints 50
+```
 
 - **Target Java Transpilation Workaround:**
   While Java normally forbids an inner local variable from shadowing another local variable in the same method, the IrisScript compiler (`JavaCodeGenerator`) transparently tracks lexical scopes and mangles shadowed variable names in the emitted Java source code (e.g., `iris$count$1`). Top-level fields are always explicitly class-qualified. As a result, developers enjoy natural, intuitive block scoping and variable shadowing in IrisScript with zero Java compiler collisions or leaky side effects.
@@ -849,28 +937,28 @@ A typical IrisScript project consists of multiple `.iris` files, called *modules
 
 The syntax for import declarations is as follows:
 
-```
+```IrisScript
 import "modulename.iris" as module_name;
 ```
 
-- `"modulename.iris"` is a text literal that represents the module file's name, including the `.iris` extension. This works for files in the root directory of the project. For any files in other directories or subdirectories, a relative or absolute path may be required. Writing a nonexistent module file's name or path raises error E2048.
-- `module_name` is an identifier that can be used to reference the imported module. This identifier is registered as a symbol and cannot be reused to declare functions or variables within the same file.
+- `"modulename.iris"` is a text literal specifying the module file's name, including the `.iris` extension. This resolves relative to the working directory for project files, or bundled resources when prefixed with `std:`. Referencing a nonexistent module file or path raises error `E2048`.
+- `module_name` is an identifier bound to the imported module. This identifier is registered as a symbol in the importing unit's scope and cannot be reused for functions or variables within the same file.
 
-**Note:** Import declarations are always analyzed before top-level declarations. A result of this decision is that even if an import declaration was declared at the end of the file, it will be analyzed, and its symbol registered, before any function or variable declarations within the file.
+**Note:** Import declarations are resolved before top-level declarations. Consequently, even if an `import` appears later in a file, its module alias is registered before top-level functions and variables are analyzed.
 
 #### Imported-Identifier Expressions
 
-An *imported-identifier expression* is the kind of expression that can be used to access declarations within an **imported** module. Attempting to use this expression for nonexistent modules or modules that are not imported will raise error E2050. The syntax is as follows:
+An *imported-identifier expression* accesses declarations exported by an **imported** module. Attempting to reference an unimported or nonexistent module alias raises error `E2050`. The syntax is:
 
-```
-module_name -> identifier
+```IrisScript
+module_name->identifier
 ```
 
 #### An Example
 
-File: library.iris
+File: `library.iris`
 
-```
+```IrisScript
 variable x integer = 12;
 
 function f void () {
@@ -878,9 +966,9 @@ function f void () {
 }
 ```
 
-File: main.iris
+File: `main.iris`
 
-```
+```IrisScript
 import "library.iris" as lib;
 
 function main void () {
@@ -889,18 +977,18 @@ function main void () {
 }
 ```
 
-Module `main.iris` is able to access declarations from `library.iris` using the `->` syntax explained earlier. This way, both unit scopes are protected from variable shadowing and naming conflicts.
+`main.iris` accesses declarations from `library.iris` using the `->` operator, keeping both unit scopes isolated from naming conflicts and unintended shadowing.
 
 #### The `noexport` Keyword
 
-A declaration declared with `noexport` is excluded from access when its module is imported. Attempting to access `noexport` declarations with an imported-identifier expression raises error E2052.
+A top-level declaration marked with `noexport` is excluded from external access when its module is imported. Attempting to reference a `noexport` variable via an imported-identifier expression raises error `E2052`.
 
-```
+```IrisScript
 noexport variable x integer = 12;
 noexport function f void () {}
 ```
 
-Much like `global`, a `noexport` declaration must be a top-level declaration, and it is prohibited to declare `noexport` variables within a local scope. Additionally, a declaration must either be `global`, `noexport` or neither (default). Both declaration keywords cannot be given for the same declaration. The following is the table of access levels for declarations:
+Like `global`, `noexport` is valid only on top-level declarations and is disallowed inside local blocks (error `E1034`). A declaration may specify `global`, `noexport`, or neither (unit-local default); the two modifiers are mutually exclusive.
 
 | Access Level | `noexport` Declarations | Default Declarations | `global` Declarations |
 |:---|:---|:---|:---|
@@ -908,21 +996,52 @@ Much like `global`, a `noexport` declaration must be a top-level declaration, an
 | **Within an Importing Module** | **Inaccessible** | Accessible | Accessible |
 | **Within an Independent Module** | **Inaccessible** | **Inaccessible** | Accessible |
 
-**Note:** A function declaration declared with `noexport` only hides that specific override of the function. When a call expression is evaluated to pick the best-matching function declaration among the overloads, the specific overloads marked as `noexport` are excluded from the evaluation, and a secondary best-match might be picked, if it exists.
-
-If no match is found among the remaining function declarations in the evaluation, but a match *did exist* among the excluded `noexport` function declarations, the compiler will report that no matching overload is found, and **not** that a matching overload was found but is inaccessible due to `noexport`. This behavior is intentional and documented to avoid confusion.
+**Note:** Marking a function with `noexport` hides only that specific overload. During overload resolution for an imported call, `noexport` overloads are excluded from evaluation; if another compatible exported overload exists, it is selected. If no exported overload matches—even when a `noexport` overload would have matched—the compiler reports that no matching overload exists (`E2019`) rather than exposing the hidden signature.
 
 #### Standard Libraries
 
-Standard libraries are built-in IrisScript module files that can be imported by any IrisScript file anywhere. These standard libraries provide various essential functionalities that are free to access within any IrisScript project.
+Standard libraries are built-in IrisScript modules bundled with the compiler that can be imported from any project.
 
-To import a standard library, the import declaration must be of the form:
+To import a standard library, prefix the module path with `std:`:
 
-```
+```IrisScript
 import "std:library_name.iris" as lib;
 ```
 
-The `std:` prefix is necessary for the compiler to distinguish the module as a standard library and try to load it from the compiler's resources. A list of standard libraries, their names & functionalities, is available in the [documentation for standard libraries](LIBRARIES.md).
+The `std:` prefix instructs the compiler to resolve the module from its bundled standard library resources (raising `E4001` if not found). Available standard libraries and their APIs are documented in [LIBRARIES.md](LIBRARIES.md).
+
+---
+
+### Native Java Interoperability (`native`)
+
+IrisScript provides the `native` statement to embed raw Java code directly inside standard library implementations when low-level JVM APIs or Java standard library methods are needed.
+
+#### Syntax
+
+```IrisScript
+native <text-literal | interpolated-text>;
+```
+
+When using an interpolated text literal (`i"..."`), IrisScript expressions inside `${...}` are transpiled to their corresponding Java expressions and substituted into the emitted Java code. For example, from `std:math.iris`:
+
+```IrisScript
+function power decimal (constant base decimal, constant exponent decimal) {
+    native i"return Math.pow(${base}, ${exponent});";
+}
+```
+
+#### Restrictions and Semantics
+
+1. **Standard-Library Safety Lock (`E2053`):**
+   `native` is restricted exclusively to standard library modules (compilation units loaded with the `std:` prefix). Using `native` in regular user source files raises error `E2053` (`Safety lock: keyword 'native' is restricted in this scope`).
+2. **Text-Only Operand (`E2054`, `E2055`):**
+   The `native` statement accepts only a plain text literal (`"..."`) or an interpolated text expression (`i"..."`). Providing a non-text literal (such as an integer or boolean) raises `E2054`, and providing any other expression (such as a variable, call, or binary expression) raises `E2055`.
+3. **Top-Level Statement Position:**
+   Like other executable statements, `native` is parsed as a statement terminated by `;` and is intended for use inside function bodies.
+4. **Return-Path Analysis:**
+   Because a `native` statement can emit a Java `return` statement directly (as in `power` and `ln` in `std:math.iris`), the semantic analyzer treats `native` as satisfying return-path reachability for non-void functions.
+5. **Direct Java Emission:**
+   During code generation, the compiler emits the resolved Java string verbatim into the generated Java method body without additional wrapping. Authors of standard libraries are therefore responsible for ensuring the emitted Java code is syntactically and type-wise valid.
 
 ---
 
@@ -994,7 +1113,7 @@ The compiler features categorized error reporting.
 | E1025 | Error | Number of initializers does not match number of variables. |
 | E1026 | Error | Expected comma. |
 | E1027 | Error | Missing semicolon or illegal statement in `for` initializations. |
-| E1028 | Error | Expected semicolon after variable declaration in `foreach`. |
+| E1028 | Error | Expected colon (`:`) after variable declaration in `foreach`. |
 | E1029 | Error | Parameter with no default value appeared after default parameter. |
 | E1030 | Error | Expected module-file-name text literal after `import`. |
 | E1031 | Error | Expected `as` clause for `import` declaration. |
@@ -1058,6 +1177,9 @@ The compiler features categorized error reporting.
 | E2050 | Error | No such file was imported. |
 | E2051 | Error | Only module-file symbols can be used in imported-identifier expressions. |
 | E2052 | Error | Attempted to access a declaration declared with 'noexport' from an imported module. |
+| E2053 | Error | Safety lock: keyword `native` is restricted outside standard library (`std:`) modules. |
+| E2054 | Error | `native` statement does not accept non-text literals. |
+| E2055 | Error | `native` statement accepts text literals or interpolated text expressions only. |
 | W2001 | Warning | Potential loss of precision converting decimal to integer. |
 
 ### Build and Execution Diagnostics (E3xxx)
@@ -1213,37 +1335,43 @@ Pass arguments to the program:
 
 ### 1. Factorial and Recursion
 
-    function factorial integer(variable n integer) {
-        if (n <= 1) {
-            return 1;
-        }
-        return n * factorial(n - 1);
+```IrisScript
+function factorial integer(variable n integer) {
+    if (n <= 1) {
+        return 1;
     }
+    return n * factorial(n - 1);
+}
 
-    function main void() {
-        variable num integer = 7;
-        terminal i"Factorial of ${num} is: ${factorial(num)}\n";
-    }
+function main void() {
+    variable num integer = 7;
+    terminal i"Factorial of ${num} is: ${factorial(num)}\n";
+}
+```
 
 ### 2. Multi-File Global State and Functions
 
-File: config.iris
+File: `config.iris`
 
-    global constant APP_NAME text = "IrisEngine";
-    global variable currentRuns integer = 0;
+```IrisScript
+global constant APP_NAME text = "IrisEngine";
+global variable currentRuns integer = 0;
 
-    global function logRun void(variable label text) {
-        currentRuns = currentRuns + 1;
-        terminal i"[${APP_NAME}] Run #${currentRuns}: ${label}\n";
-    }
+global function logRun void(variable label text) {
+    currentRuns = currentRuns + 1;
+    terminal i"[${APP_NAME}] Run #${currentRuns}: ${label}\n";
+}
+```
 
-File: main.iris
+File: `main.iris`
 
-    function main void() {
-        logRun("Initializing core services");
-        logRun("Executing primary workload");
-        logRun("Shutdown complete");
-    }
+```IrisScript
+function main void() {
+    logRun("Initializing core services");
+    logRun("Executing primary workload");
+    logRun("Shutdown complete");
+}
+```
 
 Run both files together:
 
@@ -1251,56 +1379,61 @@ Run both files together:
 
 ### 3. Numeric Types and Precision Conversion
 
-    function main void() {
-        variable intVal integer = 42;
-        variable decVal decimal = 10.5;
+```IrisScript
+function main void() {
+    variable intVal integer = 42;
+    variable decVal decimal = 10.5;
 
-        variable sum decimal = intVal + decVal;
-        terminal i"Sum: ${sum}\n";
+    variable sum decimal = intVal + decVal;
+    terminal i"Sum: ${sum}\n";
 
-        variable truncated integer = decVal;
-        terminal i"Truncated: ${truncated}\n";
-    }
+    variable truncated integer = decVal;
+    terminal i"Truncated: ${truncated}\n";
+}
+```
 
 ### 4. While Loops with Skip and Break
 
-    function main void() {
-        variable count integer = 0;
-        terminal "Even numbers up to 10:\n";
-        while (count < 20) {
-            count = count + 1;
-            if (count % 2 != 0) {
-                skip;
-            }
-            if (count > 10) {
-                break;
-            }
-            terminal "  -> ";
-            terminal count;
-            terminal "\n";
+```IrisScript
+function main void() {
+    variable count integer = 0;
+    terminal "Even numbers up to 10:\n";
+    while (count < 20) {
+        count = count + 1;
+        if (count % 2 != 0) {
+            skip;
         }
+        if (count > 10) {
+            break;
+        }
+        terminal "  -> ";
+        terminal count;
+        terminal "\n";
     }
+}
+```
 
 ### 5. Arrays and the length keyword
 
-    function evensAndOdds void (constant arr integer[]) {
-        variable evens integer = 0;
-        variable odds integer = 0;
-        variable index integer = 0;
-        while (index < length(arr)) {
-            if (arr[index++] % 2 == 0) {
-                evens++;
-            }
-            else {
-                odds++;
-            }
+```IrisScript
+function evensAndOdds void (constant arr integer[]) {
+    variable evens integer = 0;
+    variable odds integer = 0;
+    variable index integer = 0;
+    while (index < length(arr)) {
+        if (arr[index++] % 2 == 0) {
+            evens++;
+        } else {
+            odds++;
         }
-        terminal evens;
-        terminal " ";
-        terminal odds;
     }
+    terminal evens;
+    terminal " ";
+    terminal odds;
+}
 
-    evensAndOdds({2,2,4,5,7,4,3});
+evensAndOdds({2, 2, 4, 5, 7, 4, 3});
+```
 
 Note that the `length` keyword can be used with text as well.
 
@@ -1310,14 +1443,16 @@ Note that the `length` keyword can be used with text as well.
 
 This example populates an integer array and prints all its elements on a single line using a `for` loop.
 
-    variable nums integer[] = {10, 25, 3, 47, 8};
-    variable line text = "";
+```IrisScript
+variable nums integer[] = {10, 25, 3, 47, 8};
+variable line text = "";
 
-    for (variable i integer = 0; i < length(nums); i++) {
-        line += i"${nums[i]} ";
-    }
+for (variable i integer = 0; i < length(nums); i++) {
+    line += i"${nums[i]} ";
+}
 
-    terminal line;
+terminal line;
+```
 
 Output:
 

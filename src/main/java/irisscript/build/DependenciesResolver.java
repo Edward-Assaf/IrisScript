@@ -48,7 +48,13 @@ public final class DependenciesResolver {
                 }
                 int validPartIndex = importDeclaration.moduleName().indexOf(":") + 1;
                 String validNamePart = importDeclaration.moduleName().substring(validPartIndex);
-                String stdlibPath = Path.of("/stdlib/" + validNamePart).normalize().toString();
+                String stdlibPath = Path.of("stdlib", validNamePart).normalize().toString().replace('\\', '/');
+                if (!stdlibPath.startsWith("stdlib/")) {
+                    diagnosticsCollector.report(DiagnosticSeverity.ERROR, new DiagnosticCode("E4001"),
+                            "Standard library '" + validNamePart + "' was not found", importDeclaration.span());
+                    successfulPass = false;
+                    continue;
+                }
                 if (importedStdPaths.contains(stdlibPath)) {
                     continue;
                 }
