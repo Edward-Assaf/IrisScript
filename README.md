@@ -1028,7 +1028,7 @@ When using an interpolated text literal (`i"..."`), IrisScript expressions insid
 
 ```IrisScript
 function power decimal (constant base decimal, constant exponent decimal) {
-    nativereturn i"Math.pow(${base}, ${exponent});";
+    nativereturn i"Math.pow(${base}, ${exponent})";
 }
 ```
 
