@@ -377,7 +377,7 @@ public final class JavaCodeGenerator {
             case BreakStatement ignored -> emitLine("break;");
             case SkipStatement ignored -> emitLine("continue;");
             case TerminalStatement terminal -> emitTerminalStatement(terminal);
-            case NativeStatement nativeStatement -> emitNativeStatement(nativeStatement);
+            case NativeReturnStatement nativeReturn -> emitNativeReturnStatement(nativeReturn);
             case SwitchStatement switchStatement -> emitSwitchStatement(switchStatement);
             case ErrorStatement ignored -> throw new IllegalStateException("Cannot generate Java from ErrorStatement");
         }
@@ -521,9 +521,9 @@ public final class JavaCodeGenerator {
         out.append(");\n");
     }
 
-    private void emitNativeStatement(NativeStatement nativeStatement) {
-        String sourceExpression = getJavaSourceExpressionOf(nativeStatement.expression(), true);
-        emitLine(sourceExpression);
+    private void emitNativeReturnStatement(NativeReturnStatement nativeReturn) {
+        String sourceExpression = getJavaSourceExpressionOf(nativeReturn.expression(), true);
+        emitLine("return " + sourceExpression + ";");
     }
 
     private void emitSwitchStatement(SwitchStatement switchStatement) {
@@ -942,7 +942,24 @@ public final class JavaCodeGenerator {
         }
         ImportDeclaration importDeclaration = (ImportDeclaration) declaration;
         String resolvedModuleName = DependenciesResolver.resolveModuleName(importDeclaration);
-        String className = unitNamesToClassNamesMapper.get(resolvedModuleName);
+        IdentifierExpression identifier = importedIdentifier.identifierExpression();
+        AstNode identifierDeclaration = semanticModel.resolvedDeclaration(identifier).orElse(null);
+        String className;
+        if (identifierDeclaration instanceof FunctionDeclaration function) {
+            if (function.isGlobal()) {
+                className = GLOBAL_CLASS;
+            } else {
+                className = unitNamesToClassNamesMapper.get(resolvedModuleName);
+            }
+        } else if (identifierDeclaration instanceof VariableDeclarationStatement variable) {
+            if (variable.isGlobal()) {
+                className = GLOBAL_CLASS;
+            } else {
+                className = unitNamesToClassNamesMapper.get(resolvedModuleName);
+            }
+        } else {
+            className = unitNamesToClassNamesMapper.get(resolvedModuleName);
+        }
         out.append(className);
         out.append('.');
         out.append(nameMangler.mangle(importedIdentifier.identifierExpression().name()));

@@ -1,4 +1,4 @@
-# IrisScript Language (v1.5.3)
+# IrisScript Language (v1.5.4)
 
 IrisScript is a statically typed, structured programming language designed for clarity, safety, and seamless execution on the Java Virtual Machine. IrisScript compiles into Java source code, which is then compiled and executed using an installed Java Development Kit (JDK).
 
@@ -27,7 +27,7 @@ This repository contains the language specification, compiler pipeline, diagnost
   - [Functions and Signatures](#functions-and-signatures)
   - [Scope Rules: Unit-Local vs Global](#scope-rules-unit-local-vs-global)
   - [Modules & Importing](#modules--importing)
-  - [Native Java Interoperability (native)](#native-java-interoperability-native)
+  - [Native Java Interoperability (nativereturn)](#native-java-interoperability-nativereturn)
   - [Program Entry Points and Execution Modes](#program-entry-points-and-execution-modes)
 - [Diagnostic and Error Code Catalog](#diagnostic-and-error-code-catalog)
 - [Compiler Architecture and Pipeline](#compiler-architecture-and-pipeline)
@@ -219,13 +219,13 @@ Identifiers must start with an ASCII letter (a-z, A-Z) or an underscore (_), fol
 
 The following reserved words cannot be used as identifiers:
 
-    as         boolean    break      constant   decimal
-    else       elseif     false      for        foreach
-    function   global     if         import     integer
-    length     native     noexport   otherwise  return
-    size       skip       switch     terminal   text
-    true       type       typecast   variable   void
-    when       while
+    as            boolean       break         constant      decimal
+    else          elseif        false         for           foreach
+    function      global        if            import        integer
+    length        nativereturn  noexport      otherwise     return
+    size          skip          switch        terminal      text
+    true          type          typecast      variable      void
+    when          while
 
 #### Comments
 
@@ -1014,34 +1014,34 @@ The `std:` prefix instructs the compiler to resolve the module from its bundled 
 
 ---
 
-### Native Java Interoperability (`native`)
+### Native Java Interoperability (`nativereturn`)
 
-IrisScript provides the `native` statement to embed raw Java code directly inside standard library implementations when low-level JVM APIs or Java standard library methods are needed.
+IrisScript provides the `nativereturn` statement to embed raw Java code directly inside standard library implementations when low-level JVM APIs or Java standard library methods are needed.
 
 #### Syntax
 
 ```IrisScript
-native <text-literal | interpolated-text>;
+nativereturn <text-literal | interpolated-text>;
 ```
 
 When using an interpolated text literal (`i"..."`), IrisScript expressions inside `${...}` are transpiled to their corresponding Java expressions and substituted into the emitted Java code. For example, from `std:math.iris`:
 
 ```IrisScript
 function power decimal (constant base decimal, constant exponent decimal) {
-    native i"return Math.pow(${base}, ${exponent});";
+    nativereturn i"Math.pow(${base}, ${exponent});";
 }
 ```
 
 #### Restrictions and Semantics
 
 1. **Standard-Library Safety Lock (`E2053`):**
-   `native` is restricted exclusively to standard library modules (compilation units loaded with the `std:` prefix). Using `native` in regular user source files raises error `E2053` (`Safety lock: keyword 'native' is restricted in this scope`).
+   `nativereturn` is restricted exclusively to standard library modules (compilation units loaded with the `std:` prefix). Using `nativereturn` in regular user source files raises error `E2053` (`Safety lock: keyword 'nativereturn' is restricted in this scope`).
 2. **Text-Only Operand (`E2054`, `E2055`):**
-   The `native` statement accepts only a plain text literal (`"..."`) or an interpolated text expression (`i"..."`). Providing a non-text literal (such as an integer or boolean) raises `E2054`, and providing any other expression (such as a variable, call, or binary expression) raises `E2055`.
+   The `nativereturn` statement accepts only a plain text literal (`"..."`) or an interpolated text expression (`i"..."`). Providing a non-text literal (such as an integer or boolean) raises `E2054`, and providing any other expression (such as a variable, call, or binary expression) raises `E2055`.
 3. **Top-Level Statement Position:**
-   Like other executable statements, `native` is parsed as a statement terminated by `;` and is intended for use inside function bodies.
+   Like other executable statements, `nativereturn` is parsed as a statement terminated by `;` and is intended for use inside function bodies. It is a special type of `return` statements that is used to return from functions using Java source code.
 4. **Return-Path Analysis:**
-   Because a `native` statement can emit a Java `return` statement directly (as in `power` and `ln` in `std:math.iris`), the semantic analyzer treats `native` as satisfying return-path reachability for non-void functions.
+   Because a `nativereturn` statement is a `return` statement, the semantic analyzer treats `nativereturn` as satisfying return-path reachability for non-void functions.
 5. **Direct Java Emission:**
    During code generation, the compiler emits the resolved Java string verbatim into the generated Java method body without additional wrapping. Authors of standard libraries are therefore responsible for ensuring the emitted Java code is syntactically and type-wise valid.
 
@@ -1179,9 +1179,9 @@ The compiler features categorized error reporting.
 | E2050 | Error | No such file was imported. |
 | E2051 | Error | Only module-file symbols can be used in imported-identifier expressions. |
 | E2052 | Error | Attempted to access a declaration declared with 'noexport' from an imported module. |
-| E2053 | Error | Safety lock: keyword `native` is restricted outside standard library (`std:`) modules. |
-| E2054 | Error | `native` statement does not accept non-text literals. |
-| E2055 | Error | `native` statement accepts text literals or interpolated text expressions only. |
+| E2053 | Error | Safety lock: keyword `nativereturn` is restricted outside standard library (`std:`) modules. |
+| E2054 | Error | `nativereturn` statement does not accept non-text literals. |
+| E2055 | Error | `nativereturn` statement accepts text literals or interpolated text expressions only. |
 | W2001 | Warning | Potential loss of precision converting decimal to integer. |
 
 ### Build and Execution Diagnostics (E3xxx)

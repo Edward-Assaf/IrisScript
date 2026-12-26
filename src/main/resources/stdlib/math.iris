@@ -69,7 +69,7 @@ function lcm integer (constant x integer, constant y integer) {
 // Powers and Logarithms
 
 function power decimal (constant base decimal, constant exponent decimal) {
-    native i"return Math.pow(${base}, ${exponent});";
+    nativereturn i"Math.pow(${base}, ${exponent})";
 }
 
 function squareRoot decimal (constant x decimal) {
@@ -89,7 +89,7 @@ function eulerExp decimal (constant exponent decimal) {
 }
 
 function ln decimal (constant x decimal) {
-    native i"return Math.log(${x});";
+    nativereturn i"Math.log(${x})";
 }
 
 function log2 decimal (constant x decimal) {
@@ -140,15 +140,15 @@ function toRadians decimal (constant degrees decimal) {
 }
 
 function sinRadians decimal (constant radians decimal) {
-    native i"return Math.sin(${radians});";
+    nativereturn i"Math.sin(${radians})";
 }
 
 function cosRadians decimal (constant radians decimal) {
-    native i"return Math.cos(${radians});";
+    nativereturn i"Math.cos(${radians})";
 }
 
 function tanRadians decimal (constant radians decimal) {
-    native i"return Math.tan(${radians});";
+    nativereturn i"Math.tan(${radians})";
 }
 
 function sinDegrees decimal (constant degrees decimal) {
@@ -164,11 +164,11 @@ function tanDegrees decimal (constant degrees decimal) {
 }
 
 function sinHyperbolic decimal (constant x decimal) {
-    native i"return Math.sinh(${x});";
+    nativereturn i"Math.sinh(${x})";
 }
 
 function cosHyperbolic decimal (constant x decimal) {
-    native i"return Math.cosh(${x});";
+    nativereturn i"Math.cosh(${x})";
 }
 
 function tanHyperbolic decimal (constant x decimal) {
@@ -176,7 +176,7 @@ function tanHyperbolic decimal (constant x decimal) {
 }
 
 function arcsinRadians decimal (constant x decimal) {
-    native i"return Math.asin(${x});";
+    nativereturn i"Math.asin(${x})";
 }
 
 function arcsinDegrees decimal (constant x decimal) {
@@ -184,7 +184,7 @@ function arcsinDegrees decimal (constant x decimal) {
 }
 
 function arccosRadians decimal (constant x decimal) {
-    native i"return Math.acos(${x});";
+    nativereturn i"Math.acos(${x})";
 }
 
 function arccosDegrees decimal (constant x decimal) {
@@ -192,7 +192,7 @@ function arccosDegrees decimal (constant x decimal) {
 }
 
 function arctanRadians decimal (constant x decimal) {
-    native i"return Math.atan(${x});";
+    nativereturn i"Math.atan(${x})";
 }
 
 function arctanDegrees decimal (constant x decimal) {

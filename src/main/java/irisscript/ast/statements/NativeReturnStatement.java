@@ -5,9 +5,9 @@ import java.util.Objects;
 import irisscript.ast.expressions.Expression;
 import irisscript.source.SourceSpan;
 
-public final record NativeStatement(Expression expression, SourceSpan span) implements Statement {
+public final record NativeReturnStatement(Expression expression, SourceSpan span) implements Statement {
 
-    public NativeStatement {
+    public NativeReturnStatement {
         Objects.requireNonNull(expression, "expression must not be null");
         Objects.requireNonNull(span, "span must not be null");
     }
