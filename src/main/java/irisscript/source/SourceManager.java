@@ -18,7 +18,7 @@ public final class SourceManager {
 
     public SourceFile load(Path path) throws IOException {
         Objects.requireNonNull(path, "path must not be null");
-        Path normalizedPath = path.toAbsolutePath().normalize();
+        Path normalizedPath = SourcePaths.canonical(path);
         Integer existingID = fileIDPathMapping.get(normalizedPath);
         if (existingID != null) {
             return get(existingID);

@@ -1,4 +1,4 @@
-# IrisScript Language (v1.5.2)
+# IrisScript Language (v1.5.3)
 
 IrisScript is a statically typed, structured programming language designed for clarity, safety, and seamless execution on the Java Virtual Machine. IrisScript compiles into Java source code, which is then compiled and executed using an installed Java Development Kit (JDK).
 
@@ -98,6 +98,8 @@ Example on Linux/macOS:
 Example on Windows PowerShell:
 
     .\iris.bat run hello.iris
+
+You can provide multiple files to the run/build commands. Each provided file will be parsed for any dependencies that it requires, and all the required dependencies will be added to the build.
 
 ### JDK Discovery and Configuration
 
@@ -1399,9 +1401,9 @@ function main void () {
 }
 ```
 
-Run both files together:
+Run `main.iris`:
 
-    iris run session.iris main.iris
+    iris run main.iris
 
 ---
 

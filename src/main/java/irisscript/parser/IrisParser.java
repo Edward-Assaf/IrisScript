@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import irisscript.build.DependenciesResolver;
 import irisscript.ast.CompilationUnit;
 import irisscript.ast.declarations.*;
 import irisscript.ast.expressions.*;
@@ -28,8 +29,11 @@ public final class IrisParser {
                 "diagnosticsCollector must not be null");
     }
 
+    private String currentFileName;
+
     public CompilationUnit parse(TokenStream tokens, String sourceFileName) {
         this.tokens = Objects.requireNonNull(tokens, "tokens must not be null");
+        this.currentFileName = sourceFileName;
         List<Declaration> declarations = new ArrayList<>();
         List<Statement> statements = new ArrayList<>();
         Token firstToken = tokens.peek();
@@ -142,8 +146,9 @@ public final class IrisParser {
         consume(TokenType.KEYWORD_AS, "E1031", "Expected 'as' clause after module-file-name text literal");
         Token identifier = consume(TokenType.IDENTIFIER, "E1009", "Expected identifier name for imported file");
         Token semi = consume(TokenType.DELIMITER_SEMICOLON, "E1005", "Expected ';' after module identifier");
-        return new ImportDeclaration(module.literal().toString(), identifier.lexeme().toString(),
-                spanFrom(importToken, semi));
+        String moduleName = module.literal().toString();
+        return new ImportDeclaration(moduleName, identifier.lexeme().toString(),
+                DependenciesResolver.resolveModuleName(moduleName, currentFileName), spanFrom(importToken, semi));
     }
 
     // ==========================================

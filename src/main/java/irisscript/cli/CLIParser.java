@@ -38,7 +38,7 @@ final class CLIParser {
                 programArgumentsStarted = true;
                 continue;
             }
-            if (rawArguments[i].endsWith(".iris")) {
+            if (rawArguments[i].toLowerCase().endsWith(".iris")) {
                 Path sourceFilePath = Paths.get(rawArguments[i]);
                 if (!Files.exists(sourceFilePath)) {
                     return CLIArguments.error("Specified file doesn't exist: " + rawArguments[i]);

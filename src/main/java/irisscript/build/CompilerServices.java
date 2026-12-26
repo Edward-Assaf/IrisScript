@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import irisscript.ast.CompilationUnit;
+import irisscript.ast.declarations.FunctionDeclaration;
 import irisscript.cli.CompilerOptions;
 import irisscript.diagnostics.DiagnosticsCollector;
 import irisscript.diagnostics.DiagnosticCode;
@@ -23,7 +24,6 @@ import irisscript.lexer.TokenStream;
 import irisscript.parser.IrisParser;
 import irisscript.semantic.IrisSemanticAnalyzer;
 import irisscript.source.SourceManager;
-import irisscript.source.SourceSpan;
 
 public final class CompilerServices {
 
@@ -34,12 +34,12 @@ public final class CompilerServices {
     private CompilerServices() {
     }
 
-    public static void build(SourceManager sourceManager, CompilerOptions options,
+    public static List<CompilationUnit> build(SourceManager sourceManager, CompilerOptions options,
             DiagnosticsCollector diagnosticsCollector) {
         AnalysisResult analysis = analyze(sourceManager, diagnosticsCollector);
         List<CompilationUnit> units = analysis.units();
         if (diagnosticsCollector.hasErrors() || units.isEmpty()) {
-            return;
+            return units;
         }
         Path outputDirectory = Path.of(options.getOutputDirectory()).toAbsolutePath().normalize();
         Path generatedDirectory = outputDirectory.resolve("irisscript/generated");
@@ -62,11 +62,12 @@ public final class CompilerServices {
             diagnosticsCollector.report(DiagnosticSeverity.ERROR, new DiagnosticCode("E3001"),
                     "Failed to generate Java source: " + exception.getMessage(), units.get(0).span());
         }
+        return units;
     }
 
     public static int run(SourceManager sourceManager, CompilerOptions options,
             DiagnosticsCollector diagnosticsCollector) {
-        build(sourceManager, options, diagnosticsCollector);
+        List<CompilationUnit> units = build(sourceManager, options, diagnosticsCollector);
         if (diagnosticsCollector.hasErrors() || sourceManager.getNumberOfFiles() == 0) {
             return 1;
         }
@@ -74,11 +75,7 @@ public final class CompilerServices {
         Path generatedDirectory = outputDirectory.resolve("irisscript/generated");
         Path launcherSource = generatedDirectory.resolve("IrisLauncher.java");
         if (!Files.isRegularFile(launcherSource)) {
-            SourceSpan span = sourceManager.get(0).getSpan(0, 0);
-            diagnosticsCollector.report(DiagnosticSeverity.ERROR, new DiagnosticCode("E3002"),
-                    "Cannot run program: expected exactly one 'function main void()' or "
-                            + "'global function main void()' entry point with no parameters",
-                    span);
+            reportEntryPointProblem(units, sourceManager, diagnosticsCollector);
             return 1;
         }
         try {
@@ -126,8 +123,33 @@ public final class CompilerServices {
         }
     }
 
+    private static void reportEntryPointProblem(List<CompilationUnit> units, SourceManager sourceManager,
+            DiagnosticsCollector diagnosticsCollector) {
+        List<FunctionDeclaration> mains = units.stream()
+                .flatMap(unit -> unit.declarations().stream())
+                .filter(declaration -> declaration instanceof FunctionDeclaration function
+                        && function.name().equals("main"))
+                .map(FunctionDeclaration.class::cast)
+                .toList();
+        if (mains.isEmpty()) {
+            diagnosticsCollector.report(DiagnosticSeverity.ERROR, new DiagnosticCode("E3002"),
+                    "Nothing to run: no 'main' function and no top-level statements",
+                    sourceManager.get(0).getSpan(0, 0));
+            return;
+        }
+        if (mains.size() == 1) {
+            diagnosticsCollector.report(DiagnosticSeverity.ERROR, new DiagnosticCode("E3005"),
+                    "'main' must return void and take no parameters", mains.get(0).span());
+            return;
+        }
+        for (FunctionDeclaration main : mains) {
+            diagnosticsCollector.report(DiagnosticSeverity.ERROR, new DiagnosticCode("E3006"),
+                    "Multiple 'main' functions: a program can have only one", main.span());
+        }
+    }
+
     public static void help() {
-        System.out.println("IrisScript Compiler v1.5.2");
+        System.out.println("IrisScript Compiler v1.5.3");
         System.out.println("Usage: irisscript <command> [options]");
         System.out.println("Commands:");
         System.out.println("  build  Build the project and compile source code to Java Source Code");
