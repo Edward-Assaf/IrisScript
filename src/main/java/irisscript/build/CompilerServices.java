@@ -138,12 +138,12 @@ public final class CompilerServices {
             return;
         }
         if (mains.size() == 1) {
-            diagnosticsCollector.report(DiagnosticSeverity.ERROR, new DiagnosticCode("E3005"),
+            diagnosticsCollector.report(DiagnosticSeverity.ERROR, new DiagnosticCode("E3006"),
                     "'main' must return void and take no parameters", mains.get(0).span());
             return;
         }
         for (FunctionDeclaration main : mains) {
-            diagnosticsCollector.report(DiagnosticSeverity.ERROR, new DiagnosticCode("E3006"),
+            diagnosticsCollector.report(DiagnosticSeverity.ERROR, new DiagnosticCode("E3007"),
                     "Multiple 'main' functions: a program can have only one", main.span());
         }
     }

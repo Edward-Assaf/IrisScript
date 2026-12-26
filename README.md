@@ -1189,10 +1189,12 @@ The compiler features categorized error reporting.
 | Code | Severity | Description |
 |:---|:---|:---|
 | E3001 | Error | Failed to generate Java source code to disk. |
-| E3002 | Error | Invalid program entry point. |
+| E3002 | Error | No 'main' function and no top-level statements were found. |
 | E3003 | Error | Program execution was interrupted. |
 | E3004 | Error | JDK discovery, Java compilation, or Java execution failed. |
 | E3005 | Error | Failed to generate Java source code to disk due to illegal top-level statements in script mode. |
+| E3006 | Error | Function 'main' must return void and take no parameters. |
+| E3007 | Error | Multiple 'main' functions found and a program can have only one. |
 
 ### Post-syntactic, Pre-semantic Diagnostics (E4xxx)
 | Code | Severity | Description |
