@@ -149,7 +149,7 @@ public final class CompilerServices {
     }
 
     public static void help() {
-        System.out.println("IrisScript Compiler v1.5.4");
+        System.out.println("IrisScript Compiler v1.6");
         System.out.println("Usage: irisscript <command> [options]");
         System.out.println("Commands:");
         System.out.println("  build  Build the project and compile source code to Java Source Code");
@@ -182,6 +182,10 @@ public final class CompilerServices {
             diagnosticsCollector.report(DiagnosticSeverity.ERROR, new DiagnosticCode("E4002"),
                     "Internal error occured while resolving standard libraries", null);
             return new AnalysisResult(List.of(), null);
+        }
+        // Analysing a partly parsed program only produces misleading errors.
+        if (diagnosticsCollector.hasErrors()) {
+            return new AnalysisResult(List.copyOf(units), null);
         }
         SemanticModel semanticModel = analyzer.analyze(units);
         return new AnalysisResult(List.copyOf(units), semanticModel);

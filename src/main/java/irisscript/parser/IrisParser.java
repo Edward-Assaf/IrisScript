@@ -10,12 +10,11 @@ import irisscript.ast.declarations.*;
 import irisscript.ast.expressions.*;
 import irisscript.ast.statements.*;
 import irisscript.ast.types.TypeNode;
-import irisscript.diagnostics.DiagnosticCode;
-import irisscript.diagnostics.DiagnosticSeverity;
 import irisscript.diagnostics.DiagnosticsCollector;
 import irisscript.lexer.Token;
 import irisscript.lexer.TokenStream;
 import irisscript.lexer.TokenType;
+import irisscript.parser.ParserRecovery.ParseException;
 import irisscript.source.SourceSpan;
 
 public final class IrisParser {
@@ -31,9 +30,12 @@ public final class IrisParser {
 
     private String currentFileName;
 
+    private ParserRecovery recovery;
+
     public CompilationUnit parse(TokenStream tokens, String sourceFileName) {
         this.tokens = Objects.requireNonNull(tokens, "tokens must not be null");
         this.currentFileName = sourceFileName;
+        this.recovery = new ParserRecovery(tokens, diagnosticsCollector);
         List<Declaration> declarations = new ArrayList<>();
         List<Statement> statements = new ArrayList<>();
         Token firstToken = tokens.peek();
@@ -42,31 +44,34 @@ public final class IrisParser {
             Token startToken = this.tokens.peek();
             boolean isDeclaration = isDeclaration(startToken);
             try {
+                if (this.tokens.check(TokenType.DELIMITER_RBRACE)) {
+                    recovery.report("E1035", "Unmatched '}'", this.tokens.peek().span());
+                    this.tokens.consume();
+                    continue;
+                }
                 if (this.tokens.match(TokenType.KEYWORD_GLOBAL)) {
                     Token globalToken = this.tokens.previous();
-                    if (tokens.check(TokenType.KEYWORD_FUNCTION)) {
+                    if (this.tokens.check(TokenType.KEYWORD_FUNCTION)) {
                         declarations.add(parseFunctionDeclaration(true, false, globalToken));
-                    } else if (tokens.match(TokenType.KEYWORD_VARIABLE, TokenType.KEYWORD_CONSTANT)) {
-                        boolean isConstant = tokens.previous().type() == TokenType.KEYWORD_CONSTANT;
-                        statements.addAll(parseVariableOrConstantDeclaration(tokens.previous(), isConstant, true, false,
-                                globalToken));
+                    } else if (this.tokens.match(TokenType.KEYWORD_VARIABLE, TokenType.KEYWORD_CONSTANT)) {
+                        boolean isConstant = this.tokens.previous().type() == TokenType.KEYWORD_CONSTANT;
+                        statements.addAll(parseVariableOrConstantDeclaration(this.tokens.previous(), isConstant,
+                                true, false, globalToken));
                     } else {
-                        reportError("E1012", "Expected function or variable declaration after 'global'",
+                        throw recovery.fail("E1012", "Expected function or variable declaration after 'global'",
                                 this.tokens.peek().span());
-                        throw new ParseException();
                     }
                 } else if (this.tokens.match(TokenType.KEYWORD_NOEXPORT)) {
                     Token exportToken = this.tokens.previous();
-                    if (tokens.check(TokenType.KEYWORD_FUNCTION)) {
+                    if (this.tokens.check(TokenType.KEYWORD_FUNCTION)) {
                         declarations.add(parseFunctionDeclaration(false, true, exportToken));
-                    } else if (tokens.match(TokenType.KEYWORD_VARIABLE, TokenType.KEYWORD_CONSTANT)) {
-                        boolean isConstant = tokens.previous().type() == TokenType.KEYWORD_CONSTANT;
-                        statements.addAll(parseVariableOrConstantDeclaration(tokens.previous(), isConstant, false, true,
-                                exportToken));
+                    } else if (this.tokens.match(TokenType.KEYWORD_VARIABLE, TokenType.KEYWORD_CONSTANT)) {
+                        boolean isConstant = this.tokens.previous().type() == TokenType.KEYWORD_CONSTANT;
+                        statements.addAll(parseVariableOrConstantDeclaration(this.tokens.previous(), isConstant,
+                                false, true, exportToken));
                     } else {
-                        reportError("E1032", "Expected function or variable declaration after 'noexport'",
+                        throw recovery.fail("E1032", "Expected function or variable declaration after 'noexport'",
                                 this.tokens.peek().span());
-                        throw new ParseException();
                     }
                 } else if (this.tokens.check(TokenType.KEYWORD_FUNCTION)) {
                     declarations.add(parseFunctionDeclaration(false, false, this.tokens.peek()));
@@ -82,7 +87,7 @@ public final class IrisParser {
                 } else {
                     statements.add(new ErrorStatement(errorSpan));
                 }
-                synchronizeTopLevel();
+                recovery.synchronize(startIndex, false);
             }
             if (this.tokens.getPosition() == startIndex && !this.tokens.isAtEnd()) {
                 this.tokens.consume();
@@ -97,43 +102,52 @@ public final class IrisParser {
     // Declarations
     // ==========================================
 
-    private FunctionDeclaration parseFunctionDeclaration(boolean isGlobal, boolean noexport, Token declarationStart) {
+    private Declaration parseFunctionDeclaration(boolean isGlobal, boolean noexport, Token declarationStart) {
         tokens.consume(); // 'function'
-        Token nameToken = consume(TokenType.IDENTIFIER, "E1009", "Expected function name");
-        TypeNode returnType = parseType();
-        consume(TokenType.DELIMITER_LPAREN, "E1008", "Expected '(' after function return type");
+        Token nameToken;
+        TypeNode returnType;
         List<ParameterDeclaration> parameters = new ArrayList<>();
-        if (!tokens.check(TokenType.DELIMITER_RPAREN)) {
-            boolean defaultParameterFound = false;
-            do {
-                if (!tokens.match(TokenType.KEYWORD_VARIABLE, TokenType.KEYWORD_CONSTANT)) {
-                    reportError("E1011", "Expected 'variable' or 'constant' keyword", tokens.peek().span());
-                    throw new ParseException();
-                }
-                Token keyword = tokens.previous();
-                boolean isConstant = keyword.type() == TokenType.KEYWORD_CONSTANT;
-                Token paramName = consume(TokenType.IDENTIFIER, "E1009", "Expected parameter name");
-                TypeNode paramType = parseType();
-                Expression defaultVal = null;
-                if (tokens.match(TokenType.OPERATOR_ONE_EQ)) {
-                    defaultVal = parseExpression();
-                    defaultParameterFound = true;
-                } else if (defaultParameterFound) {
-                    reportError("E1029",
-                            "A parameter with no default value cannot appear after a parameter with a default value",
-                            SourceSpan.covering(keyword.span(), paramType.span()));
-                }
-                SourceSpan paramSpan;
-                if (defaultVal == null) {
-                    paramSpan = SourceSpan.covering(keyword.span(), paramType.span());
-                } else {
-                    paramSpan = SourceSpan.covering(keyword.span(), defaultVal.span());
-                }
-                parameters.add(new ParameterDeclaration(paramName.lexeme(), paramType, isConstant,
-                        defaultVal, paramSpan));
-            } while (tokens.match(TokenType.DELIMITER_COMMA));
+        try {
+            nameToken = consume(TokenType.IDENTIFIER, "E1009", "Expected function name");
+            returnType = parseType();
+            consume(TokenType.DELIMITER_LPAREN, "E1008", "Expected '(' after function return type");
+            if (!tokens.check(TokenType.DELIMITER_RPAREN)) {
+                boolean defaultParameterFound = false;
+                do {
+                    if (!tokens.match(TokenType.KEYWORD_VARIABLE, TokenType.KEYWORD_CONSTANT)) {
+                        throw recovery.fail("E1011", "Expected 'variable' or 'constant' keyword", tokens.peek().span());
+                    }
+                    Token keyword = tokens.previous();
+                    boolean isConstant = keyword.type() == TokenType.KEYWORD_CONSTANT;
+                    Token paramName = consume(TokenType.IDENTIFIER, "E1009", "Expected parameter name");
+                    TypeNode paramType = parseType();
+                    Expression defaultVal = null;
+                    if (tokens.match(TokenType.OPERATOR_ONE_EQ)) {
+                        defaultVal = parseExpression();
+                        defaultParameterFound = true;
+                    } else if (defaultParameterFound) {
+                        recovery.reportAlways("E1029",
+                                "A parameter with no default value cannot appear after a parameter with a default value",
+                                SourceSpan.covering(keyword.span(), paramType.span()));
+                    }
+                    SourceSpan paramSpan;
+                    if (defaultVal == null) {
+                        paramSpan = SourceSpan.covering(keyword.span(), paramType.span());
+                    } else {
+                        paramSpan = SourceSpan.covering(keyword.span(), defaultVal.span());
+                    }
+                    parameters.add(new ParameterDeclaration(paramName.lexeme(), paramType, isConstant,
+                            defaultVal, paramSpan));
+                } while (tokens.match(TokenType.DELIMITER_COMMA));
+            }
+            consume(TokenType.DELIMITER_RPAREN, "E1003", "Expected ')' after parameters");
+        } catch (ParseException e) {
+            if (!recovery.skipToBlock()) {
+                throw e;
+            }
+            BlockStatement body = parseBlockStatement(); // still check the body
+            return new ErrorDeclaration(SourceSpan.covering(declarationStart.span(), body.span()));
         }
-        consume(TokenType.DELIMITER_RPAREN, "E1003", "Expected ')' after parameters");
         BlockStatement body = parseBlockStatement();
         SourceSpan span = SourceSpan.covering(declarationStart.span(), body.span());
         return new FunctionDeclaration(nameToken.lexeme(), parameters, returnType, body, span, isGlobal, noexport);
@@ -156,20 +170,22 @@ public final class IrisParser {
     // ==========================================
 
     private List<Statement> parseStatement() {
+        if (tokens.check(TokenType.KEYWORD_ELSE) || tokens.check(TokenType.KEYWORD_ELSEIF)) {
+            Token elseToken = tokens.consume();
+            throw recovery.fail("E1037", "'" + elseToken.lexeme() + "' is without a matching 'if'", elseToken.span());
+        }
         if (tokens.match(TokenType.KEYWORD_GLOBAL)) {
             Token globalToken = tokens.previous();
-            reportError("E1013", "'global' declarations are only allowed at the top level", globalToken.span());
-            throw new ParseException();
+            throw recovery.fail("E1013", "'global' declarations are only allowed at the top level", globalToken.span());
         }
         if (tokens.match(TokenType.KEYWORD_IMPORT)) {
             Token importToken = tokens.previous();
-            reportError("E1033", "'import' declarations are only allowed at the top level", importToken.span());
-            throw new ParseException();
+            throw recovery.fail("E1033", "'import' declarations are only allowed at the top level", importToken.span());
         }
         if (tokens.match(TokenType.KEYWORD_NOEXPORT)) {
             Token noexportToken = tokens.previous();
-            reportError("E1034", "'noexport' declarations are only allowed at the top level", noexportToken.span());
-            throw new ParseException();
+            throw recovery.fail("E1034", "'noexport' declarations are only allowed at the top level",
+                    noexportToken.span());
         }
         if (tokens.match(TokenType.KEYWORD_VARIABLE)) {
             return parseVariableOrConstantDeclaration(tokens.previous(), false, false, false, tokens.previous());
@@ -228,38 +244,53 @@ public final class IrisParser {
                 initializers.add(parseExpression());
             }
             if (initializers.size() != nameTokens.size()) {
-                reportError("E1025", "Number of initializers (" + initializers.size()
+                recovery.reportAlways("E1025", "Number of initializers (" + initializers.size()
                         + ") does not match number of variables (" + nameTokens.size() + ")",
                         tokens.previous().span());
-                throw new ParseException();
             }
         } else if (isConstant) {
             for (Token name : nameTokens) {
-                reportError("E1010", "Constant '" + name.lexeme() + "' must be initialized", name.span());
+                recovery.reportAlways("E1010", "Constant '" + name.lexeme() + "' must be initialized", name.span());
             }
         }
         Token semicolon = consume(TokenType.DELIMITER_SEMICOLON, "E1005", "Expected ';' after variable declaration");
         SourceSpan span = SourceSpan.covering(declarationStart.span(), semicolon.span());
         List<Statement> result = new ArrayList<>();
         for (int i = 0; i < nameTokens.size(); i++) {
-            Expression initializer = initializers.isEmpty() ? null : initializers.get(i);
+            Expression initializer = i >= initializers.size() ? null : initializers.get(i);
             result.add(new VariableDeclarationStatement(nameTokens.get(i).lexeme(), type, initializer, isConstant, span,
                     isGlobal, noexport));
         }
         return result;
     }
 
+    private Statement parseElseBranch() {
+        if (tokens.check(TokenType.KEYWORD_IF)) {
+            recovery.reportAlways("E1038", "Use 'elseif' instead of 'else if'", tokens.peek().span());
+            return parseIfStatement();
+        }
+        return parseBlockStatement();
+    }
+
     private IfStatement parseIfStatement() {
         Token ifKeyword = tokens.consume(); // 'if'
-        consume(TokenType.DELIMITER_LPAREN, "E1008", "Expected '(' after 'if'");
-        Expression condition = parseExpression();
-        consume(TokenType.DELIMITER_RPAREN, "E1003", "Expected ')' after if condition");
+        Expression condition;
+        try {
+            consume(TokenType.DELIMITER_LPAREN, "E1008", "Expected '(' after 'if'");
+            condition = parseExpression();
+            consume(TokenType.DELIMITER_RPAREN, "E1003", "Expected ')' after if condition");
+        } catch (ParseException e) {
+            if (!recovery.skipToBlock()) {
+                throw e;
+            }
+            condition = new ErrorExpression(ifKeyword.span());
+        }
         BlockStatement thenBranch = parseBlockStatement();
         Statement elseBranch = null;
         if (tokens.match(TokenType.KEYWORD_ELSEIF)) {
             elseBranch = parseElseIf(tokens.previous());
         } else if (tokens.match(TokenType.KEYWORD_ELSE)) {
-            elseBranch = parseBlockStatement();
+            elseBranch = parseElseBranch();
         }
         SourceSpan span = SourceSpan.covering(ifKeyword.span(),
                 elseBranch != null ? elseBranch.span() : thenBranch.span());
@@ -267,15 +298,23 @@ public final class IrisParser {
     }
 
     private IfStatement parseElseIf(Token elseIfKeyword) {
-        consume(TokenType.DELIMITER_LPAREN, "E1008", "Expected '(' after 'elseif'");
-        Expression condition = parseExpression();
-        consume(TokenType.DELIMITER_RPAREN, "E1003", "Expected ')' after elseif condition");
+        Expression condition;
+        try {
+            consume(TokenType.DELIMITER_LPAREN, "E1008", "Expected '(' after 'elseif'");
+            condition = parseExpression();
+            consume(TokenType.DELIMITER_RPAREN, "E1003", "Expected ')' after elseif condition");
+        } catch (ParseException e) {
+            if (!recovery.skipToBlock()) {
+                throw e;
+            }
+            condition = new ErrorExpression(elseIfKeyword.span());
+        }
         BlockStatement thenBranch = parseBlockStatement();
         Statement elseBranch = null;
         if (tokens.match(TokenType.KEYWORD_ELSEIF)) {
             elseBranch = parseElseIf(tokens.previous());
         } else if (tokens.match(TokenType.KEYWORD_ELSE)) {
-            elseBranch = parseBlockStatement();
+            elseBranch = parseElseBranch();
         }
         SourceSpan span = SourceSpan.covering(elseIfKeyword.span(),
                 elseBranch != null ? elseBranch.span() : thenBranch.span());
@@ -284,9 +323,17 @@ public final class IrisParser {
 
     private WhileStatement parseWhileStatement() {
         Token whileKeyword = tokens.consume(); // 'while'
-        consume(TokenType.DELIMITER_LPAREN, "E1008", "Expected '(' after 'while'");
-        Expression condition = parseExpression();
-        consume(TokenType.DELIMITER_RPAREN, "E1003", "Expected ')' after while condition");
+        Expression condition;
+        try {
+            consume(TokenType.DELIMITER_LPAREN, "E1008", "Expected '(' after 'while'");
+            condition = parseExpression();
+            consume(TokenType.DELIMITER_RPAREN, "E1003", "Expected ')' after while condition");
+        } catch (ParseException e) {
+            if (!recovery.skipToBlock()) {
+                throw e;
+            }
+            condition = new ErrorExpression(whileKeyword.span());
+        }
         BlockStatement body = parseBlockStatement();
         SourceSpan span = SourceSpan.covering(whileKeyword.span(), body.span());
         return new WhileStatement(condition, body, span);
@@ -336,8 +383,7 @@ public final class IrisParser {
         Token foreachKeyword = tokens.consume(); // 'foreach'
         consume(TokenType.DELIMITER_LPAREN, "E1008", "Expected '(' after 'foreach'");
         if (!tokens.match(TokenType.KEYWORD_VARIABLE, TokenType.KEYWORD_CONSTANT)) {
-            reportError("E1011", "Expected 'variable' or 'constant' keyword", tokens.peek().span());
-            throw new ParseException();
+            throw recovery.fail("E1011", "Expected 'variable' or 'constant' keyword", tokens.peek().span());
         }
         Token variableStart = tokens.previous();
         boolean isConstant = (variableStart.type() == TokenType.KEYWORD_CONSTANT);
@@ -362,24 +408,30 @@ public final class IrisParser {
         List<BlockStatement> caseStatements = new ArrayList<>();
         BlockStatement defaultCase = null;
         while (!tokens.check(TokenType.DELIMITER_RBRACE) && !tokens.isAtEnd()) {
-            if (tokens.match(TokenType.KEYWORD_WHEN)) {
-                Expression caseValue = parseExpression();
-                BlockStatement caseBlock = parseBlockStatement();
-                caseValues.add(caseValue);
-                caseStatements.add(caseBlock);
-            } else if (tokens.match(TokenType.KEYWORD_OTHERWISE)) {
-                Token otherwiseToken = tokens.previous();
-                BlockStatement defaultBlock = parseBlockStatement();
-                if (defaultCase != null) {
-                    reportError("E1019", "A default 'otherwise' branch already exists in this 'switch' statement",
-                            otherwiseToken.span());
+            int branchStart = tokens.getPosition();
+            try {
+                if (tokens.match(TokenType.KEYWORD_WHEN)) {
+                    Expression caseValue = parseExpression();
+                    BlockStatement caseBlock = parseBlockStatement();
+                    caseValues.add(caseValue);
+                    caseStatements.add(caseBlock);
+                } else if (tokens.match(TokenType.KEYWORD_OTHERWISE)) {
+                    Token otherwiseToken = tokens.previous();
+                    BlockStatement defaultBlock = parseBlockStatement();
+                    if (defaultCase != null) {
+                        recovery.reportAlways("E1019",
+                                "A default 'otherwise' branch already exists in this 'switch' statement",
+                                otherwiseToken.span());
+                    } else {
+                        defaultCase = defaultBlock;
+                    }
                 } else {
-                    defaultCase = defaultBlock;
+                    Token unknown = tokens.consume();
+                    throw recovery.fail("E1020", "Expected 'when' or 'otherwise', found '" + unknown.lexeme() + "'",
+                            unknown.span());
                 }
-            } else {
-                Token unknown = tokens.consume();
-                reportError("E1020", "Expected 'when' or 'otherwise', found '" + unknown.lexeme(), unknown.span());
-                throw new ParseException();
+            } catch (ParseException e) {
+                recovery.synchronizeSwitchBranch(branchStart);
             }
         }
         Token closingBrace = consume(TokenType.DELIMITER_RBRACE, "E1006", "Expected '}' after 'switch' statement");
@@ -426,12 +478,22 @@ public final class IrisParser {
         while (!tokens.check(TokenType.DELIMITER_RBRACE) && !tokens.isAtEnd()) {
             int startIndex = tokens.getPosition();
             Token startToken = tokens.peek();
+            if (recovery.blockWasLeftOpen()) {
+                recovery.report("E1006", "Missing '}' before '" + startToken.lexeme() + "'", startToken.span());
+                return new BlockStatement(statements, spanFrom(openBrace, tokens.previous()));
+            }
             try {
+                if (tokens.check(TokenType.KEYWORD_FUNCTION)) {
+                    recovery.reportAlways("E1036", "Functions cannot be declared inside a block",
+                            startToken.span());
+                    parseFunctionDeclaration(false, false, startToken); // consumed and discarded
+                    continue;
+                }
                 statements.addAll(parseStatement());
             } catch (ParseException e) {
                 SourceSpan errorSpan = spanFrom(startToken, lastConsumedOr(startToken, startIndex));
                 statements.add(new ErrorStatement(errorSpan));
-                synchronizeStatement();
+                recovery.synchronize(startIndex, true);
             }
             if (tokens.getPosition() == startIndex && !tokens.isAtEnd()
                     && !tokens.check(TokenType.DELIMITER_RBRACE)) {
@@ -483,7 +545,8 @@ public final class IrisParser {
                 SourceSpan span = SourceSpan.covering(expr.span(), value.span());
                 return new AssignmentExpression(expr, value, operator, span);
             }
-            reportError("E1004", "Invalid assignment target, only identifiers and index targets are permitted",
+            recovery.reportAlways("E1004",
+                    "Invalid assignment target, only identifiers and index targets are permitted",
                     assignToken.span());
             return new ErrorExpression(SourceSpan.covering(expr.span(), value.span()));
         }
@@ -493,7 +556,7 @@ public final class IrisParser {
     private Expression parseTernary() {
         if (tokens.match(TokenType.OPERATOR_QUESTION)) {
             Token questionToken = tokens.previous();
-            consume(TokenType.DELIMITER_LPAREN, "E1008", "Expected '(' befpre ternary condition");
+            consume(TokenType.DELIMITER_LPAREN, "E1008", "Expected '(' before ternary condition");
             Expression condition = parseExpression();
             consume(TokenType.DELIMITER_RPAREN, "E1003", "Expected ')' after ternary condition");
             consume(TokenType.DELIMITER_ARROW, "E1017", "Expected '->' after ternary condition");
@@ -736,11 +799,9 @@ public final class IrisParser {
                     }
                 } else {
                     Token current = tokens.peek();
-                    reportError("E1023",
+                    throw recovery.fail("E1023",
                             "Expected text or expression in interpolated text, found '" + current.lexeme() + "'",
                             current.span());
-                    tokens.consume();
-                    throw new ParseException();
                 }
             }
             Token endToken = consume(TokenType.INTERPOLATION_END, "E1024", "Unterminated interpolated text");
@@ -777,11 +838,7 @@ public final class IrisParser {
             return new ArrayLiteralExpression(elements, spanFrom(lbrace, rbrace));
         }
         Token current = tokens.peek();
-        reportError("E1002", "Expected an expression, found '" + current.lexeme() + "'", current.span());
-        if (!isExpressionBoundary(current.type()) && !tokens.isAtEnd()) {
-            tokens.consume();
-        }
-        return new ErrorExpression(current.span());
+        throw recovery.fail("E1002", "Expected an expression, found '" + current.lexeme() + "'", current.span());
     }
 
     private SwitchExpression parseSwitchExpression(Token switchKeyword) {
@@ -793,35 +850,41 @@ public final class IrisParser {
         List<Expression> caseExpressions = new ArrayList<>();
         Expression defaultCase = null;
         while (!tokens.check(TokenType.DELIMITER_RBRACE) && !tokens.isAtEnd()) {
-            if (tokens.match(TokenType.KEYWORD_WHEN)) {
-                Expression caseValue = parseExpression();
-                consume(TokenType.DELIMITER_ARROW, "E1021", "Expected '->' after 'when' branch");
-                Expression caseExpression = parseExpression();
-                consume(TokenType.DELIMITER_SEMICOLON, "E1005", "Expected ';' after branch expression");
-                caseValues.add(caseValue);
-                caseExpressions.add(caseExpression);
-            } else if (tokens.match(TokenType.KEYWORD_OTHERWISE)) {
-                Token otherwiseToken = tokens.previous();
-                consume(TokenType.DELIMITER_ARROW, "E1021", "Expected '->' after 'otherwise' branch");
-                Expression defaultExpression = parseExpression();
-                consume(TokenType.DELIMITER_SEMICOLON, "E1005", "Expected ';' after branch expression");
-                if (defaultCase != null) {
-                    reportError("E1019", "A default 'otherwise' branch already exists in this 'switch' expression",
-                            otherwiseToken.span());
+            int branchStart = tokens.getPosition();
+            try {
+                if (tokens.match(TokenType.KEYWORD_WHEN)) {
+                    Expression caseValue = parseExpression();
+                    consume(TokenType.DELIMITER_ARROW, "E1021", "Expected '->' after 'when' branch");
+                    Expression caseExpression = parseExpression();
+                    consume(TokenType.DELIMITER_SEMICOLON, "E1005", "Expected ';' after branch expression");
+                    caseValues.add(caseValue);
+                    caseExpressions.add(caseExpression);
+                } else if (tokens.match(TokenType.KEYWORD_OTHERWISE)) {
+                    Token otherwiseToken = tokens.previous();
+                    consume(TokenType.DELIMITER_ARROW, "E1021", "Expected '->' after 'otherwise' branch");
+                    Expression defaultExpression = parseExpression();
+                    consume(TokenType.DELIMITER_SEMICOLON, "E1005", "Expected ';' after branch expression");
+                    if (defaultCase != null) {
+                        recovery.reportAlways("E1019",
+                                "A default 'otherwise' branch already exists in this 'switch' expression",
+                                otherwiseToken.span());
+                    } else {
+                        defaultCase = defaultExpression;
+                    }
                 } else {
-                    defaultCase = defaultExpression;
+                    Token unknown = tokens.consume();
+                    throw recovery.fail("E1020", "Expected 'when' or 'otherwise', found '" + unknown.lexeme() + "'",
+                            unknown.span());
                 }
-            } else {
-                Token unknown = tokens.consume();
-                reportError("E1020", "Expected 'when' or 'otherwise', found '" + unknown.lexeme(), unknown.span());
-                throw new ParseException();
+            } catch (ParseException e) {
+                recovery.synchronizeSwitchBranch(branchStart);
             }
         }
-        if (defaultCase == null) {
-            reportError("E1022", "A 'switch' expression must have an 'otherwise' branch", switchKeyword.span());
-            throw new ParseException();
-        }
         Token closingBrace = consume(TokenType.DELIMITER_RBRACE, "E1006", "Expected '}' after 'switch' expression");
+        if (defaultCase == null) {
+            recovery.report("E1022", "A 'switch' expression must have an 'otherwise' branch", switchKeyword.span());
+            defaultCase = new ErrorExpression(switchKeyword.span());
+        }
         SourceSpan span = spanFrom(switchKeyword, closingBrace);
         return new SwitchExpression(target, caseValues, caseExpressions, defaultCase, span);
     }
@@ -848,8 +911,7 @@ public final class IrisParser {
             boolean isArray = !dimensions.isEmpty();
             return new TypeNode(token.lexeme(), isArray, dimensions, span);
         }
-        reportError("E1001", "Expected type name, found '" + token.lexeme() + "'", token.span());
-        throw new ParseException();
+        throw recovery.fail("E1001", "Expected type name, found '" + token.lexeme() + "'", token.span());
     }
 
     private boolean isTypeStart(TokenType type) {
@@ -875,24 +937,7 @@ public final class IrisParser {
     }
 
     private Token consume(TokenType expected, String code, String message) {
-        if (tokens.check(expected)) {
-            return tokens.consume();
-        }
-        SourceSpan errorSpan = (code.equals("E1005") ? tokens.previous().span() : tokens.peek().span());
-        reportError(code, message, errorSpan);
-        throw new ParseException();
-    }
-
-    private void reportError(String code, String message, SourceSpan span) {
-        diagnosticsCollector.report(DiagnosticSeverity.ERROR, new DiagnosticCode(code), message, span);
-    }
-
-    private boolean isExpressionBoundary(TokenType type) {
-        return type == TokenType.DELIMITER_SEMICOLON
-                || type == TokenType.DELIMITER_COMMA
-                || type == TokenType.DELIMITER_RPAREN
-                || type == TokenType.DELIMITER_RBRACE
-                || type == TokenType.EOF;
+        return recovery.expect(expected, code, message);
     }
 
     private boolean isAssignable(Expression expression) {
@@ -911,54 +956,6 @@ public final class IrisParser {
             return start.span();
         }
         return SourceSpan.covering(start.span(), end.span());
-    }
-
-    private void synchronizeStatement() {
-        while (!tokens.isAtEnd()) {
-            if (tokens.check(TokenType.DELIMITER_RBRACE)) {
-                return;
-            }
-            if (tokens.getPosition() > 0 && tokens.previous().type() == TokenType.DELIMITER_SEMICOLON) {
-                return;
-            }
-            if (isStatementStart(tokens.peek().type())) {
-                return;
-            }
-            tokens.consume();
-            if (tokens.previous().type() == TokenType.DELIMITER_SEMICOLON) {
-                return;
-            }
-        }
-    }
-
-    private boolean isStatementStart(TokenType type) {
-        return switch (type) {
-            case KEYWORD_IF, KEYWORD_WHILE, KEYWORD_RETURN, KEYWORD_BREAK, KEYWORD_SKIP, KEYWORD_VARIABLE,
-                    KEYWORD_CONSTANT, DELIMITER_LBRACE, KEYWORD_GLOBAL, KEYWORD_TERMINAL, KEYWORD_SWITCH, KEYWORD_FOR,
-                    KEYWORD_IMPORT ->
-                true;
-            default -> false;
-        };
-    }
-
-    private void synchronizeTopLevel() {
-        while (!tokens.isAtEnd()) {
-            if (tokens.getPosition() > 0) {
-                TokenType previousType = tokens.previous().type();
-                if (previousType == TokenType.DELIMITER_SEMICOLON || previousType == TokenType.DELIMITER_RBRACE) {
-                    return;
-                }
-            }
-            TokenType type = tokens.peek().type();
-            if (type == TokenType.KEYWORD_FUNCTION || isStatementStart(type)) {
-                return;
-            }
-            tokens.consume();
-        }
-    }
-
-    private static final class ParseException extends RuntimeException {
-        private static final long serialVersionUID = 1L;
     }
 
 }

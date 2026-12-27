@@ -1,4 +1,4 @@
-# IrisScript Language (v1.5.4)
+# IrisScript Language (v1.6)
 
 IrisScript is a statically typed, structured programming language designed for clarity, safety, and seamless execution on the Java Virtual Machine. IrisScript compiles into Java source code, which is then compiled and executed using an installed Java Development Kit (JDK).
 
@@ -38,6 +38,7 @@ This repository contains the language specification, compiler pipeline, diagnost
   - [5. Java Code Generation (JavaCodeGenerator)](#5-java-code-generation-javacodegenerator)
   - [6. Compilation and Runtime Launcher (CompilerServices)](#6-compilation-and-runtime-launcher-compilerservices)
   - [7. JDK Discovery (JdkLocator)](#7-jdk-discovery-jdklocator)
+- [Advanced Syntax Error Recovery](#advanced-syntax-error-recovery)
 - [CLI Reference](#cli-reference)
 - [Comprehensive Code Examples](#comprehensive-code-examples)
 - [Tooling and VS Code Extension](#tooling-and-vs-code-extension)
@@ -1090,38 +1091,44 @@ The compiler features categorized error reporting.
 |:---|:---|:---|
 | E1001 | Error | Expected type name. |
 | E1002 | Error | Expected expression. |
-| E1003 | Error | Expected closing parenthesis. |
+| E1003 | Error | Expected closing parenthesis `)`. |
 | E1004 | Error | Invalid assignment target; target must be an identifier or an index. |
-| E1005 | Error | Expected semicolon. |
-| E1006 | Error | Expected closing brace. |
-| E1007 | Error | Expected opening brace. |
-| E1008 | Error | Expected opening parenthesis. |
+| E1005 | Error | Expected semicolon `;`. |
+| E1006 | Error | Expected closing brace `}`. |
+| E1007 | Error | Expected opening brace `{`. |
+| E1008 | Error | Expected opening parenthesis `(`. |
 | E1009 | Error | Expected identifier name. |
 | E1010 | Error | Constant declaration must have an initializer. |
 | E1011 | Error | Expected `variable` or `constant` keyword. |
 | E1012 | Error | Expected function or variable declaration after `global`. |
 | E1013 | Error | `global` declaration attempted inside a local block. |
-| E1014 | Error | Expected closing bracket for array declaration. |
-| E1015 | Error | Expected closing brace after array literal. |
-| E1016 | Error | Expected closing bracket for index expression. |
-| E1017 | Error | Expected arrow operator after ternary condition. |
-| E1018 | Error | Expected colon between ternary branches. |
+| E1014 | Error | Expected closing bracket `]` for array declaration. |
+| E1015 | Error | Expected closing brace `}` after array literal. |
+| E1016 | Error | Expected closing bracket `]` for index expression. |
+| E1017 | Error | Expected arrow operator `->` after ternary condition. |
+| E1018 | Error | Expected colon `:` between ternary branches. |
 | E1019 | Error | Duplicate `otherwise` branches in `switch`. |
 | E1020 | Error | Expected `when` or `otherwise` branch keyword. |
-| E1021 | Error | Expected arrow operator after `switch` branch. |
+| E1021 | Error | Expected arrow operator `->` after `switch` branch. |
 | E1022 | Error | Missing `otherwise` branch in `switch` expression. |
 | E1023 | Error | Expected text or expression in interpolated text. |
 | E1024 | Error | Unterminated interpolated text. |
 | E1025 | Error | Number of initializers does not match number of variables. |
-| E1026 | Error | Expected comma. |
-| E1027 | Error | Missing semicolon or illegal statement in `for` initializations. |
-| E1028 | Error | Expected colon (`:`) after variable declaration in `foreach`. |
+| E1026 | Error | Expected comma `,`. |
+| E1027 | Error | Missing semicolon `;` or illegal statement in `for` initializations. |
+| E1028 | Error | Expected colon `:` after variable declaration in `foreach`. |
 | E1029 | Error | Parameter with no default value appeared after default parameter. |
 | E1030 | Error | Expected module-file-name text literal after `import`. |
 | E1031 | Error | Expected `as` clause for `import` declaration. |
 | E1032 | Error | Expected function or variable declaration after `noexport`. |
 | E1033 | Error | `import` declaration attempted inside a local block. |
 | E1034 | Error | `noexport` declaration attempted inside a local block. |
+| E1035 | Error | Unmatched closing brace `}` was found. |
+| E1036 | Error | Functions cannot be declared inside a block statement. |
+| E1037 | Error | An `else` or `elseif` found without a matching `if` branch. |
+| E1038 | Error | `else if` is not recognized; `elseif` must be used. |
+| E1039 | Error | Unexpected token in the middle of a statement, expression or declaration. |
+| E1040 | Error | Too many syntax errors; the rest are discarded. |
 
 ### Semantic Diagnostics (E2xxx, W2xxx)
 
@@ -1294,6 +1301,29 @@ It checks, in priority order:
 It uses platform-aware Java path APIs, the platform's `PATH` separator, and platform-appropriate executable names. It does not hardcode common installation paths or scan the entire filesystem.
 
 A candidate is accepted only if java and javac are present in the same bin directory. If no valid candidate is found, JdkLocator throws an IOException explaining that a complete JDK could not be found.
+
+---
+
+## Advanced Syntax Error Recovery
+
+The parser aims to report **one diagnostic per mistake** and to keep checking the rest of the file. The logic lives in `ParserRecovery`, which `IrisParser` uses for all syntax error handling.
+
+- **In-place repair:** A missing `;`, `)` or `]`, or a single stray token, is often reported and then repaired, so parsing continues normally.
+- **Panic mode:** After a more serious error, further reports are suppressed until the parser reaches a safe point.
+- **Structure-aware synchronization:** Skipping broken code respects nested braces and parentheses. A broken `switch` branch is skipped on its own.
+- **Body checking:** When an `if`, `while` or function header is broken, the parser still tries to check the `{ }` body.
+- **Targeted messages:** Common mistakes are identified explicitly:
+
+| Code    | Meaning                                                |
+|---------|--------------------------------------------------------|
+| `E1035` | Unmatched `}`                                          |
+| `E1036` | Function declared inside a block                       |
+| `E1037` | `else` or `elseif` without a matching `if`             |
+| `E1038` | `else if` used instead of `elseif`                     |
+| `E1039` | Unexpected stray token                                 |
+| `E1040` | Error limit (50 per file) reached                      |
+
+Semantic analysis is skipped while syntax errors exist, which prevents misleading follow-up errors from a partly parsed program. Recovery relies on heuristics, so an unusual mistake may still produce more than one diagnostic.
 
 ---
 
